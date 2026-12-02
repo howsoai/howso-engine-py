@@ -31,7 +31,7 @@ from howso.utilities.utilities import (
 )
 
 if TYPE_CHECKING:
-    from pandas._typing import AstypeArg
+    from pandas._typing import AstypeArg, DtypeObj
 
 __all__ = [
     "ColumnValues",
@@ -441,6 +441,7 @@ class FeatureSerializer:
                 stacklevel=2,
             )
 
+        # Fallback to plain series construction
         return cls._to_series(column, index=index, name=name)
 
     @classmethod
@@ -693,12 +694,11 @@ class FeatureSerializer:
         mask = codes == 2  # null values
         if nullable or mask.any():
             # Nullable boolean array, masked positions become <NA>
-            array = pd.arrays.BooleanArray(codes == 1, mask)
+            array = pd.arrays.BooleanArray(codes == 1, mask, copy=False)
         else:
             # Plain bool array when no nulls present
             array = codes == 1
         return cls._to_series(array, index=index, name=name)
-
 
     @classmethod
     def _format_integer_column(
@@ -801,17 +801,22 @@ class FeatureSerializer:
 
         if typing_info.get("format") == "decimal":
             # Note: We cast to string first here in attempt to prevent floating point errors.
-            decimals = [decimal.Decimal(str(x)) if x is not None else None for x in values]
+            decimals = np.fromiter(
+                (decimal.Decimal(str(x)) if x is not None else None for x in values),
+                dtype=object,
+                count=len(values),
+            )
             return cls._to_series(decimals, index=index, name=name)
 
         if feature.get("subtype") == "int-id" or feature.get("unique"):
-            # unique or int-id features are output as 64bit ints, leave as-is ignore original type size
-            dtype = "float"
+            # Unique or int-id features are output as 64bit ints, leave as-is ignore original type size
+            dtype_name = "float64"
         else:
             size = typing_info.get("size")
-            dtype = f"float{size * 8}" if size in {1, 2, 4, 8, 16} else "float"
+            dtype_name = f"float{size * 8}" if size in {1, 2, 4, 8, 16} else "float"
 
-        return cls._to_series(values, index=index, name=name, dtype=np.dtype(dtype))
+        dtype = cls._to_dtype(dtype_name, fallback="float")
+        return cls._to_series(values, index=index, name=name, dtype=dtype)
 
 
     @classmethod
@@ -1037,6 +1042,31 @@ class FeatureSerializer:
             # If the input is pandas.Index, leave `dtype` None
             dtype = values.dtype
         return pd.Series(values, index=index, name=name, dtype=dtype, copy=copy)
+
+    @staticmethod
+    def _to_dtype(name: str, *, fallback: str | None = None) -> DtypeObj:
+        """
+        Parse a dtype name.
+
+        Parameters
+        ----------
+        name : str
+            The name of the dtype to parse.
+        fallback : str, optional
+            A fallback name to try if `name` could not be found for the platform.
+
+        Returns
+        -------
+        DtypeObj
+            The pandas dtype object.
+        """
+        try:
+            return pd.api.types.pandas_dtype(name)
+        except TypeError:
+            if fallback is not None:
+                # dtype may not be supported by platform, try fallback
+                return pd.api.types.pandas_dtype(fallback)
+            raise
 
     @staticmethod
     def _get_typing_info(feature: Mapping[str, Any] | None) -> dict[str, Any]:
