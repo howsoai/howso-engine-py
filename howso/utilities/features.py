@@ -42,7 +42,7 @@ __all__ = [
     "serialize_cases",
 ]
 
-ColumnValues: TypeAlias = list[Any] | tuple[Any] | np.ndarray | ExtensionArray | pd.Series
+ColumnValues: TypeAlias = list[Any] | np.ndarray | ExtensionArray | pd.Series
 """The values of one column: a list of case values or an existing array/Series."""
 
 _TRUE = frozenset({"true", "y", "yes", "on", ".true"})
@@ -230,9 +230,9 @@ class FeatureSerializer:
         cls,
         data: list[list[Any]],
         columns: Sequence[str],
-        index: pd.Index | None = None,
-        *,
         features: Mapping[str, Any] | None = None,
+        *,
+        index: pd.Index | None = None,
         tokenizer: TokenizerProtocol | None = None,
     ) -> pd.DataFrame:
         """
@@ -252,12 +252,12 @@ class FeatureSerializer:
             The order corresponds to how the data will be mapped to columns in
             the output. Ignored for list of dict where the dict key is the column
             name.
-        index : pandas.Index, optional
-            The index of the resulting DataFrame. Defaults to a RangeIndex.
         features : Mapping, default None
             (Optional) The dictionary of feature name to feature attributes.
 
             If not specified, no column typing will be attempted.
+        index : pandas.Index, optional
+            The index of the resulting DataFrame. Defaults to a RangeIndex.
         tokenizer : TokenizerProtocol, default None
             An object that satisfies :class:`howso.client.protocols.TokenizerProtocol`. Provides a tokenizer and
             `detokenize` method for processing tokenizable strings. If not specified, defaults to using
@@ -269,16 +269,14 @@ class FeatureSerializer:
             The deserialized data.
         """
         data = [] if data is None else data  # pyright: ignore[reportUnnecessaryComparison]
+        columns = list(columns)
 
-        # One shared index so the constructor doesn't need to align the Series
+        # One shared index, so no column needs aligning when the frame is built. Taken before the rows are consumed.
         index = pd.RangeIndex(len(data)) if index is None else index
-        values = cls._convert_columns(data, columns, index, features=features, tokenizer=tokenizer)
 
-        # Key columns by position to allow duplicate column names, constructor will consolidate same-dtype columns
-        series = dict(enumerate(values))
-        del values
-        df = pd.DataFrame(series, index=index)
-        del series
+        formatted_columns = cls._convert_columns(data, columns, index, features=features, tokenizer=tokenizer)
+        df = pd.DataFrame(dict(enumerate(formatted_columns)), index=index)
+        del formatted_columns
         df.columns = pd.Index(columns)
         return df
 
@@ -324,6 +322,7 @@ class FeatureSerializer:
         cls,
         df: pd.DataFrame,
         features: Mapping[str, Any],
+        *,
         tokenizer: TokenizerProtocol | None = None,
     ) -> pd.DataFrame:
         """
@@ -331,7 +330,8 @@ class FeatureSerializer:
 
         .. note::
 
-            Modifies DataFrame in place.
+            Returns a new DataFrame unless no column needs formatting, in which case `df` itself is returned.
+            Even when a new DataFrame is returned, the column data may still be only a shallow copy.
 
         Parameters
         ----------
@@ -349,15 +349,26 @@ class FeatureSerializer:
         pandas.DataFrame
             The formatted data.
         """
-        for col in df.columns.tolist():
+        columns = [df.iloc[:, position] for position in range(df.shape[1])]
+        formatted_columns: list[pd.Series] = []
+        for label, column in zip(df.columns, columns, strict=True):
             try:
-                attributes = features[col]
+                attributes = features[label]
             except (TypeError, KeyError):
-                # Column not in feature attributes, skip column
+                # Column not in feature attributes, keep it as is
+                formatted_columns.append(column)
                 continue
-            df[col] = cls.format_column(df[col], attributes, tokenizer=tokenizer)
+            formatted_columns.append(cls.format_column(column, attributes, tokenizer=tokenizer))
 
-        return df
+        if all(formatted is column for formatted, column in zip(formatted_columns, columns, strict=True)):
+            # Nothing was formatted, so there is no need to rebuild the frame
+            return df
+        del columns
+
+        df_new = pd.DataFrame(dict(enumerate(formatted_columns)), index=df.index)
+        del formatted_columns
+        df_new.columns = df.columns
+        return df_new
 
     @classmethod
     def format_column(  # noqa: PLR0911, PLR0912
@@ -728,47 +739,51 @@ class FeatureSerializer:
             The formatted column.
         """
         typing_info = cls._get_typing_info(feature)
-
-        has_nulls = column.isna().any()
-        if has_nulls:
-            # Use pandas extension type for nullable integer
-            type_name = "Int"
-        else:
-            type_name = "int"
-
-        size = typing_info.get("size")
-        if size in [1, 2, 4, 8]:
-            type_name = f"{type_name}{size * 8}"
+        nullable = feature.get("bounds", {}).get("null_observed", False)
         unsigned = typing_info.get("unsigned")
-        if unsigned:
-            type_name = f"U{type_name}" if has_nulls else f"u{type_name}"
+        dtype_prefix = "UInt" if unsigned else "Int"
 
-        # unique or int-id features are output as 64bit ints, leave them
-        # as-is if original datatype is less than 64 bits
-        if (
-            size is not None
-            and size < 8
-            and (getattr(feature, "unique", False) or getattr(feature, "subtype", None) == "int-id")
-        ):
-            warnings.warn(
-                f'Unable to restore column "{name}" as {type_name}. Column will retain current dtype.',
-                stacklevel=3,
-            )
-            return column
+        if feature.get("subtype") == "int-id" or feature.get("unique"):
+            # Unique or int-id features are output as 64bit ints, ignore original type size
+            size = 8
+        else:
+            size = typing_info.get("size")
+            size = size if size in {1, 2, 4, 8} else 8
 
-        try:
-            # We use floor and to_numeric here to handle cases where the value
-            # may be a string of float like values, so we get the column as a
-            # generic number first, remove the decimal places and then set the
-            # type to the expected format (np.floor will actually return a
-            # pandas series when given one, but the type hint only shows ndarray)
-            return cast(pd.Series, np.floor(pd.to_numeric(column)).astype(cast(np.dtype, type_name)))
-        except Exception:  # noqa: BLE001
-            warnings.warn(
-                f'Unable to parse column "{name}" as {type_name}. Column will retain current dtype.',
-                stacklevel=3,
+        numbers = cls._to_numbers(values, name)
+
+        # Casting never checks the range, so check it here, before any value can wrap around
+        low, high, has_nulls = cls._number_bounds(numbers)
+        if not pd.isna(low):
+            if np.isinf(low) or np.isinf(high):
+                raise ValueError(f'Column "{name}" contains infinite values.')
+            # int() truncates toward zero like the cast, and is exact for every integer
+            low, high = int(low), int(high)
+            limits = np.iinfo(f"{dtype_prefix.lower()}{size * 8}")
+            if unsigned and low < 0:
+                raise ValueError(f'Column "{name}" is unsigned but contains negative values.')
+            if low < limits.min or high > limits.max:
+                raise ValueError(f'Column "{name}" contains values outside the range of {limits.dtype}.')
+
+        # Use plain numpy dtype (lowercase int) when no nulls are possible
+        if not (nullable or has_nulls):
+            dtype_prefix = dtype_prefix.lower()
+        dtype = cls._to_dtype(f"{dtype_prefix}{size * 8}", fallback=f"{dtype_prefix}64")
+
+        if isinstance(values, pd.Series) and values.dtype == dtype:
+            # Already formatted
+            return cls._to_series(values, index=index, name=name)
+        if isinstance(numbers, np.ndarray) and numbers.dtype.kind == "f":
+            # Both casts truncate toward zero. Without nulls the numpy cast needs no mask; otherwise mask NaN as NA,
+            # sharing the float buffer, and the masked cast makes nulls NA.
+            numbers = (
+                numbers.astype(dtype)
+                if isinstance(dtype, np.dtype)
+                else pd.arrays.FloatingArray(numbers, np.isnan(numbers), copy=False)
             )
-            return column
+        if isinstance(numbers, ExtensionArray):
+            numbers = numbers.astype(dtype, copy=False)
+        return cls._to_series(numbers, index=index, name=name, dtype=dtype)
 
     @classmethod
     def _format_numeric_column(
@@ -1042,6 +1057,136 @@ class FeatureSerializer:
             # If the input is pandas.Index, leave `dtype` None
             dtype = values.dtype
         return pd.Series(values, index=index, name=name, dtype=dtype, copy=copy)
+
+    @classmethod
+    def _to_numbers(cls, values: ColumnValues, name: Hashable | None = None) -> np.ndarray | ExtensionArray:
+        """
+        Get the numbers of a column, without a copy where possible.
+
+        Parameters
+        ----------
+        values : ColumnValues
+            The column values.
+        name : Hashable, optional
+            The name of the column, for error messages.
+
+        Returns
+        -------
+        numpy.ndarray or ExtensionArray
+            A numpy int, uint, bool or float array, or a masked array. A numpy float array holds nulls as NaN.
+
+        Raises
+        ------
+        ValueError
+            If any value is not a number.
+        """
+        numbers: Any = values
+        if isinstance(values, pd.Series):
+            # The Series' own data: a numpy array, or the extension array for extension dtypes
+            numbers = values.to_numpy() if isinstance(values.dtype, np.dtype) else values.array
+
+        if not isinstance(numbers, (np.ndarray, ExtensionArray)) or numbers.dtype == object:
+            # Lists and object arrays
+            numbers = cls._infer_numbers(numbers)
+        elif (
+            isinstance(numbers, ExtensionArray)
+            and not isinstance(numbers, (pd.arrays.IntegerArray, pd.arrays.FloatingArray, pd.arrays.BooleanArray))
+            and pd.api.types.is_numeric_dtype(numbers.dtype)
+        ):
+            # Other numeric extension arrays: the wrapped numpy array, without a copy where possible
+            numbers = np.asarray(numbers)
+
+        if not pd.api.types.is_numeric_dtype(numbers.dtype):
+            # Strings and mixed objects (rare): parse the values
+            numbers = pd.to_numeric(numbers, dtype_backend="numpy_nullable")
+            if not pd.api.types.is_numeric_dtype(numbers.dtype):
+                raise ValueError(f'Column "{name}" contains values that are not numbers.')
+
+        if isinstance(numbers, np.ndarray) and numbers.dtype == np.float16:
+            numbers = numbers.astype(np.float32)  # Unsupported by FloatingArray
+        return numbers
+
+    @staticmethod
+    def _number_bounds(numbers: np.ndarray | ExtensionArray) -> tuple[Any, Any, bool]:
+        """
+        Get the lowest and highest number of an array, skipping nulls, without copying a numpy array.
+
+        Parameters
+        ----------
+        numbers : numpy.ndarray or ExtensionArray
+            A numeric numpy array, with nulls as NaN, or a masked array.
+
+        Returns
+        -------
+        tuple
+            The lowest and highest numbers, both NaN when there are none, and whether there are nulls.
+        """
+        if isinstance(numbers, np.ndarray):
+            if numbers.size == 0:
+                return np.nan, np.nan, False
+            if numbers.dtype.kind == "f":
+                # fmin and fmax skip NaN, minimum propagates it
+                has_nulls = bool(np.isnan(np.minimum.reduce(numbers)))
+                return np.fmin.reduce(numbers), np.fmax.reduce(numbers), has_nulls
+            return np.min(numbers), np.max(numbers), False
+        # Masked arrays
+        column = pd.Series(numbers, copy=False)
+        return column.min(), column.max(), column.hasnans
+
+    @staticmethod
+    def _infer_numbers(values: Sequence[Any] | np.ndarray | ExtensionArray) -> np.ndarray | ExtensionArray:
+        """
+        Make an array of the numbers in a list or object array, keeping every integer exact.
+
+        Parameters
+        ----------
+        values : Sequence, numpy.ndarray or ExtensionArray
+            The values of the array.
+
+        Returns
+        -------
+        numpy.ndarray or ExtensionArray
+            A float64 array, with nulls as NaN, when every value converts exactly. Otherwise ints as Int64, or
+            UInt64 beyond the int64 range, with the nulls masked, and other values as :func:`pandas.array`
+            infers them. Strings and mixed values are left for the caller to parse.
+
+        Raises
+        ------
+        OverflowError
+            If the values are ints that no 64-bit integer dtype can hold.
+        """
+        try:
+            # One pass with no intermediate object array, the common case of numbers and None
+            floats = np.array(values, dtype=np.float64)
+        except (TypeError, ValueError):
+            pass
+        else:
+            # Floats hold every integer within 2**53 exactly. NaN compares false, so nulls are fine.
+            if floats.ndim == 1 and (
+                floats.size == 0 or not (np.fmin.reduce(floats) <= -(2**53) or np.fmax.reduce(floats) >= 2**53)
+            ):
+                return floats
+            del floats
+
+        # Always one dimension of the values themselves, a copy that is safe to fill
+        objects = np.fromiter(values, dtype=object, count=len(values))
+        if pd.api.types.infer_dtype(objects, skipna=True) == "integer":
+            # Not left to pandas.array, which differs by version: pandas 2 can't infer ints beyond the int64
+            # range, and clips them with only a warning when mixed with negative ints. Casting a python int
+            # raises when out of bounds, so ints become Int64, else UInt64, else raise.
+            mask = pd.isna(objects)
+            if mask.any():
+                objects[mask] = 0
+            try:
+                ints = objects.astype(np.int64)
+            except OverflowError:
+                ints = objects.astype(np.uint64)
+            return pd.arrays.IntegerArray(ints, mask, copy=False)
+        del objects
+
+        # pandas only infers the dtype of a list
+        data: Sequence[Any] = values.tolist() if isinstance(values, (np.ndarray, ExtensionArray)) else values
+        return pd.array(data)
 
     @staticmethod
     def _to_dtype(name: str, *, fallback: str | None = None) -> DtypeObj:
