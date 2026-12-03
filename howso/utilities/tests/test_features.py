@@ -312,7 +312,7 @@ def test_date_locale_serialization(
                             category=category):
             columns = ["a"]
             df = pd.DataFrame(pd.Series(data, name="a"))
-            features = infer_feature_attributes(df)
+            features = infer_feature_attributes(df, enable_suggestions=False)
             features["a"]["date_time_format"] = dt_format
             features["a"]["locale"] = language_code
             if data_format == "numpy":
@@ -343,8 +343,8 @@ def test_boolean_features():
     boolean_df["target"] = boolean_df["target"].astype("boolean")
 
     # Compute feature attributes
-    nominal_attributes = infer_feature_attributes(nominal_df)
-    boolean_attributes = infer_feature_attributes(boolean_df)
+    nominal_attributes = infer_feature_attributes(nominal_df, enable_suggestions=False)
+    boolean_attributes = infer_feature_attributes(boolean_df, enable_suggestions=False)
 
     # Ensure Pandas knows the boolean DataFrame has boolean types
     assert boolean_attributes["target"]["data_type"] == "boolean"
@@ -455,7 +455,7 @@ def test_feature_original_type_to_dtype():
         "h": {"type": "nominal", "dtype": pd.StringDtype, "otype": "string"},
         "i": {"type": "nominal", "dtype": pd.StringDtype, "otype": "string", "nullable": True},
         "j": {"type": "nominal", "dtype": "bool", "otype": "boolean"},
-        "k": {"type": "nominal", "dtype": "object", "otype": "boolean", "nullable": True},  # nullable bool is object
+        "k": {"type": "nominal", "dtype": "boolean", "otype": "boolean", "nullable": True},
         "l": {"type": "ordinal", "dtype": pd.StringDtype, "otype": "string"},
         "m": {"type": "ordinal", "dtype": pd.StringDtype, "otype": "string", "nullable": True},
         "n": {"type": "ordinal", "dtype": "int", "otype": "integer"},
@@ -470,6 +470,7 @@ def test_feature_original_type_to_dtype():
 
     features = infer_feature_attributes(
         df,
+        enable_suggestions=False,
         id_feature_name="id",
         time_feature_name="time",
         types={"nominal": ["f", "g"]},
@@ -483,7 +484,6 @@ def test_feature_original_type_to_dtype():
     )
     trainee = Trainee("test", features=features, overwrite_existing=True)
     trainee.train(df)
-    trainee.analyze()
 
     re_derived = re.compile(r"\.([^.]+)_(?:delta|rate|lag)_(\d+)")
     cases = trainee.get_cases()
@@ -498,7 +498,7 @@ def test_feature_original_type_to_dtype():
                 if expected["dtype"] == "int":
                     expected["dtype"] = "Int64"
                 elif expected["dtype"] == "bool":
-                    expected["dtype"] = "object"  # nullable bool is object
+                    expected["dtype"] = "boolean"  # nullable bool
             else:
                 # delta/rate should be numeric
                 expected = {"type": "continuous", "dtype": "float", "otype": "numeric"}

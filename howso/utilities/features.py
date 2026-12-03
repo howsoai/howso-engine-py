@@ -51,7 +51,7 @@ ArrayLike: TypeAlias = list[Any] | pd.Series | pd.Index | np.ndarray | Extension
 _FLOAT_EXACT_INT = 2**53
 """The magnitude from which a 64-bit float no longer holds every integer exactly."""
 
-_TRUE = frozenset({"true", "y", "yes", "on", ".true"})
+_TRUE = frozenset({"true", "y", "yes", "on", ".true", "(true)"})
 """String values that translate to True for boolean data."""
 
 
@@ -281,7 +281,7 @@ class FeatureSerializer:
         index = pd.RangeIndex(len(data)) if index is None else index
 
         formatted_columns = cls._convert_columns(data, columns, index, features=features, tokenizer=tokenizer)
-        df = pd.DataFrame(dict(enumerate(formatted_columns)), index=index)
+        df = pd.DataFrame(dict(enumerate(formatted_columns)), index=index, copy=False)
         del formatted_columns
         df.columns = pd.Index(columns)
         return df
@@ -371,7 +371,7 @@ class FeatureSerializer:
             return df
         del columns
 
-        df_new = pd.DataFrame(dict(enumerate(formatted_columns)), index=df.index)
+        df_new = pd.DataFrame(dict(enumerate(formatted_columns)), index=df.index, copy=False)
         del formatted_columns
         df_new.columns = df.columns
         return df_new
@@ -494,7 +494,7 @@ class FeatureSerializer:
         """
         if isinstance(values, pd.Series) and pd.api.types.is_timedelta64_dtype(values.dtype):
             # Nothing to format
-            return values
+            return cls._to_series(values, index=index, name=name)
 
         typing_info = cls._get_typing_info(feature)
         try:
@@ -572,11 +572,11 @@ class FeatureSerializer:
                 if parse_as_utc:
                     # When format string includes timezone we load the datetime as UTC,
                     # then we convert it to the named timezone
-                    dt.tz_convert(tz)
+                    datetimes = dt.tz_convert(tz)
                 else:
                     # Since format string does not include timezone
                     # we just have to localize the datetime object
-                    dt.tz_localize(tz)
+                    datetimes = dt.tz_localize(tz)
 
         return cls._to_series(datetimes, index=index, name=name)
 
@@ -645,7 +645,7 @@ class FeatureSerializer:
             The formatted column.
         """
         typing_info = cls._get_typing_info(feature)
-        date_time_format = feature.get("date_time_format")
+        date_time_format = feature.get("date_time_format") or None
         if date_time_format is not None:
             return cls._format_datetime_column(values, feature, index, name)
 
@@ -694,6 +694,10 @@ class FeatureSerializer:
         pandas.Series
             The formatted column.
         """
+        if isinstance(values, pd.Series) and pd.api.types.is_bool_dtype(values.dtype):
+            # Nothing to format
+            return cls._to_series(values, index=index, name=name)
+
         nullable = feature.get("bounds", {}).get("null_observed", False)
 
         def _to_code(value: Any) -> int:
@@ -954,7 +958,7 @@ class FeatureSerializer:
             return cls._to_series(decimals, index=index, name=name)
 
         if feature.get("subtype") == "int-id" or feature.get("unique"):
-            # Unique or int-id features are output as 64bit ints, leave as-is ignore original type size
+            # Unique or int-id features are output as 64bit, leave as-is ignore original type size
             dtype_name = "float64"
         else:
             size = typing_info.get("size")
@@ -962,7 +966,6 @@ class FeatureSerializer:
 
         dtype = cls._to_dtype(dtype_name, fallback="float")
         return cls._to_series(values, index=index, name=name, dtype=dtype)
-
 
     @classmethod
     def _format_string_column(
