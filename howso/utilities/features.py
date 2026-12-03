@@ -1009,8 +1009,6 @@ class FeatureSerializer:
         """
         Format tokenizable string column.
 
-        Null values are preserved as None, as there is nothing to detokenize.
-
         Parameters
         ----------
         values : ColumnValues
@@ -1033,6 +1031,7 @@ class FeatureSerializer:
         """
         tokenizer = tokenizer or HowsoTokenizer()
         array = cls._destringify_json(values, feature, tokenizer=tokenizer)
+        # keep as the object dtype array as is, targeting a str dtype would copy again
         return cls._to_series(array, index=index, name=name)
 
     @classmethod

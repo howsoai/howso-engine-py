@@ -31,12 +31,39 @@ monk_path = Path(cwd, "utilities", "tests", "data", "monk1.csv")
 
 PANDAS_3 = Version(pd.__version__).major >= 3
 
+COLUMN_CONTAINERS = {
+    "list": list,
+    "ndarray": np.array,
+    "object_ndarray": lambda values: np.array(values, dtype=object),
+    "series": pd.Series,
+    "object_series": lambda values: pd.Series(values, dtype=object),
+}
+"""Ways a column of plain python values may reach the column formatter, keyed by test id."""
+
 
 def _dtype_matches(actual: Any, expected: Any) -> bool:
     """Return whether `actual` is the expected dtype; the `pd.StringDtype` class matches any string dtype."""
     if expected is pd.StringDtype:
         return is_string_dtype(actual)
     return actual == expected
+
+
+def _make_column(container: str, values: list[Any]) -> Any:
+    """Make a column of `values` in the named container, skipping the test if the container can't hold them."""
+    with warnings.catch_warnings():
+        # pandas 2 clips ints beyond the int64 range mixed with negative ints, with only a RuntimeWarning
+        warnings.simplefilter("error", RuntimeWarning)
+        return COLUMN_CONTAINERS[container](values)
+
+
+def _integer_feature(size: int | None = 8, *, unsigned: bool = False, **attributes: Any) -> dict[str, Any]:
+    """Build the feature attributes of an integer feature."""
+    original_type: dict[str, Any] = {"data_type": FeatureType.INTEGER.value}
+    if size is not None:
+        original_type["size"] = size
+    if unsigned:
+        original_type["unsigned"] = True
+    return {"type": "continuous", "original_type": original_type, **attributes}
 
 
 @pytest.mark.parametrize("data_format", ["pandas", "numpy"])
@@ -528,34 +555,6 @@ def test_feature_original_type_to_dtype():
             assert len(filtered_cases) == 0, f"{name}: found unexpected null cases"
 
 
-def _integer_feature(size: int | None = 8, *, unsigned: bool = False, **attributes: Any) -> dict[str, Any]:
-    """Build the feature attributes of an integer feature."""
-    original_type: dict[str, Any] = {"data_type": FeatureType.INTEGER.value}
-    if size is not None:
-        original_type["size"] = size
-    if unsigned:
-        original_type["unsigned"] = True
-    return {"type": "continuous", "original_type": original_type, **attributes}
-
-
-COLUMN_CONTAINERS = {
-    "list": list,
-    "ndarray": np.array,
-    "object_ndarray": lambda values: np.array(values, dtype=object),
-    "series": pd.Series,
-    "object_series": lambda values: pd.Series(values, dtype=object),
-}
-"""Ways a column of plain python values may reach the column formatter, keyed by test id."""
-
-
-def _make_integer_column(container: str, values: list[Any]) -> Any:
-    """Make a column of `values` in the named container, skipping the test if the container can't hold them."""
-    with warnings.catch_warnings():
-        # pandas 2 clips ints beyond the int64 range mixed with negative ints, with only a RuntimeWarning
-        warnings.simplefilter("error", RuntimeWarning)
-        return COLUMN_CONTAINERS[container](values)
-
-
 @pytest.mark.parametrize("container", list(COLUMN_CONTAINERS))
 @pytest.mark.parametrize(("values", "feature", "expected"), [
     # Integers without nulls use the plain numpy dtype for the original size
@@ -639,7 +638,7 @@ def _make_integer_column(container: str, values: list[Any]) -> Any:
 ])
 def test_format_integer_column(container: str, values: list[Any], feature: dict[str, Any], expected: pd.Series):
     """Test integer columns are formatted to the integer dtype of the feature, whatever container holds them."""
-    column = _make_integer_column(container, values)
+    column = _make_column(container, values)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         result = FeatureSerializer.format_column(column, feature)
@@ -734,7 +733,7 @@ INVALID_INTEGER_COLUMNS = [
 @pytest.mark.parametrize(("values", "feature"), INVALID_INTEGER_COLUMNS)
 def test_format_integer_column_raises(container: str, values: list[Any], feature: dict[str, Any]):
     """Test the integer formatter raises for negative unsigned, infinite, or unparsable values."""
-    column = _make_integer_column(container, values)
+    column = _make_column(container, values)
     with pytest.raises((ValueError, OverflowError, TypeError)):
         FeatureSerializer._format_integer_column(column, feature, name="a")
 
@@ -743,7 +742,7 @@ def test_format_integer_column_raises(container: str, values: list[Any], feature
 @pytest.mark.parametrize(("values", "feature"), INVALID_INTEGER_COLUMNS)
 def test_format_integer_column_fallback(container: str, values: list[Any], feature: dict[str, Any]):
     """Test integer columns that cannot be formatted keep their values; infinities and nulls never become 0."""
-    column = _make_integer_column(container, values)
+    column = _make_column(container, values)
     with pytest.warns(UserWarning, match='Unable to format integer column "a"'):
         result = FeatureSerializer.format_column(column, feature, name="a")
     assert isinstance(result, pd.Series)
@@ -813,7 +812,7 @@ def test_format_integer_column_index_and_name():
 ])
 def test_format_integer_column_exact_parsed_ints(values: list[Any], feature: dict[str, Any], expected: pd.Series):
     """Test ints and digit strings of a list or object Series beyond what a float holds are kept exactly."""
-    column = _make_integer_column("list", values)
+    column = _make_column("list", values)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         result = FeatureSerializer.format_column(column, feature)
@@ -868,3 +867,25 @@ def test_deserialize_integer_json_cases():
         "c": pd.Series([2**62, pd.NA, -1], dtype="Int64"),
     })
     pd.testing.assert_frame_equal(df, expected)
+
+
+@pytest.mark.parametrize("container", list(COLUMN_CONTAINERS))
+@pytest.mark.parametrize(("values", "nulls"), [
+    pytest.param([json.dumps(["hello", "world"]), None, json.dumps(["goodbye"])], [False, True, False], id="strings"),
+    pytest.param(np.array([["hello", "world"], None, ["goodbye"]], dtype=object), [False, True, False], id="array"),
+    pytest.param([None, None], [True, True], id="all_null"),
+    pytest.param([], [], id="empty"),
+])
+def test_format_tokenizable_string_column_dtype(container: str, values: list[Any], nulls: list[bool]):
+    """Test tokenizable string columns have the string dtype."""
+    feature = {"type": "continuous", "original_type": {"data_type": FeatureType.TOKENIZABLE_STRING.value}}
+    column = _make_column(container, values)
+    index = pd.RangeIndex(0, len(column))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = FeatureSerializer.format_column(column, feature, name="a", index=index)
+    assert pd.api.types.is_string_dtype(result.dtype)
+    assert result.name == "a"
+    assert result.index is index
+    assert result.isna().tolist() == nulls
+    assert all(isinstance(value, str) for value in result.dropna())
