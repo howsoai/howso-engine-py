@@ -5,6 +5,7 @@ import json
 import locale
 from pathlib import Path
 import re
+import sys
 from typing import Any
 import warnings
 from zoneinfo import ZoneInfo
@@ -537,30 +538,25 @@ def _integer_feature(size: int | None = 8, *, unsigned: bool = False, **attribut
     return {"type": "continuous", "original_type": original_type, **attributes}
 
 
-INTEGER_COLUMN_CONTAINERS = {
+COLUMN_CONTAINERS = {
     "list": list,
-    "tuple": tuple,
     "ndarray": np.array,
     "object_ndarray": lambda values: np.array(values, dtype=object),
-    "extension_array": pd.array,
     "series": pd.Series,
     "object_series": lambda values: pd.Series(values, dtype=object),
 }
-"""Ways a column of plain python values may reach the integer formatter, keyed by test id."""
+"""Ways a column of plain python values may reach the column formatter, keyed by test id."""
 
 
 def _make_integer_column(container: str, values: list[Any]) -> Any:
     """Make a column of `values` in the named container, skipping the test if the container can't hold them."""
-    try:
-        return INTEGER_COLUMN_CONTAINERS[container](values)
-    except (OverflowError, TypeError):
-        # pandas 2's pd.array infers Int64 for python ints, so it can't hold values beyond the int64 range
-        if container == "extension_array" and not PANDAS_3:
-            pytest.skip(f"{container} can't hold these values with pandas {pd.__version__}")
-        raise
+    with warnings.catch_warnings():
+        # pandas 2 clips ints beyond the int64 range mixed with negative ints, with only a RuntimeWarning
+        warnings.simplefilter("error", RuntimeWarning)
+        return COLUMN_CONTAINERS[container](values)
 
 
-@pytest.mark.parametrize("container", list(INTEGER_COLUMN_CONTAINERS))
+@pytest.mark.parametrize("container", list(COLUMN_CONTAINERS))
 @pytest.mark.parametrize(("values", "feature", "expected"), [
     # Integers without nulls use the plain numpy dtype for the original size
     pytest.param([1, 2, 3], _integer_feature(8), pd.Series([1, 2, 3], dtype="int64"), id="int64"),
@@ -662,6 +658,8 @@ def test_format_integer_column(container: str, values: list[Any], feature: dict[
                  id="int64_ndarray"),
     pytest.param(np.array([2**63 + 1, 1], dtype=np.uint64), _integer_feature(8, unsigned=True),
                  pd.Series([2**63 + 1, 1], dtype="uint64"), id="uint64_ndarray"),
+    pytest.param(np.array([np.uint64(2**63 + 1), None], dtype=object), _integer_feature(8, unsigned=True),
+                 pd.Series([2**63 + 1, pd.NA], dtype="UInt64"), id="uint64_scalar_object_ndarray"),
     pytest.param(np.array([1, 2], dtype=np.uint8), _integer_feature(1, unsigned=True),
                  pd.Series([1, 2], dtype="uint8"), id="uint8_ndarray"),
     pytest.param(pd.array([1.5, None], dtype="Float64"), _integer_feature(8), pd.Series([1, pd.NA], dtype="Int64"),
@@ -680,44 +678,19 @@ def test_format_integer_column(container: str, values: list[Any], feature: dict[
                  pd.Series([pd.NA, 1], dtype="UInt8"), id="UInt8_series"),
     pytest.param(pd.Series(["5", None], dtype="string"), _integer_feature(8), pd.Series([5, pd.NA], dtype="Int64"),
                  id="string_series"),
+    pytest.param(np.array([-(2**63), 2**63 - 1]), _integer_feature(8),
+                 pd.Series([-(2**63), 2**63 - 1], dtype="int64"), id="int64_limits_ndarray"),
+    pytest.param(pd.Series([2**53 + 1, -(2**53 + 1)]), _integer_feature(8),
+                 pd.Series([2**53 + 1, -(2**53 + 1)], dtype="int64"), id="int64_series_beyond_float"),
+    pytest.param(pd.Series([2**53 + 1, None], dtype="Int64"), _integer_feature(8),
+                 pd.Series([2**53 + 1, pd.NA], dtype="Int64"), id="Int64_series_beyond_float_with_null"),
+    pytest.param(pd.array([2**64 - 1, None], dtype="UInt64"), _integer_feature(8, unsigned=True),
+                 pd.Series([2**64 - 1, pd.NA], dtype="UInt64"), id="UInt64_array_limit_with_null"),
+    pytest.param(pd.Series([2**62 + 1, 7], dtype="uint64"), _integer_feature(8, unsigned=True, unique=True),
+                 pd.Series([2**62 + 1, 7], dtype="uint64"), id="uint64_series_unique"),
 ])
 def test_format_integer_column_typed_inputs(column: Any, feature: dict[str, Any], expected: pd.Series):
     """Test integer columns given as typed arrays and Series, nulls become NA and never 0."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        result = FeatureSerializer.format_column(column, feature)
-    pd.testing.assert_series_equal(result, expected)
-
-
-# A Series of python ints with None is float64, which can't hold these values exactly, so "series" is not tested
-@pytest.mark.parametrize("container", [name for name in INTEGER_COLUMN_CONTAINERS if name != "series"])
-@pytest.mark.parametrize(("values", "feature", "expected"), [
-    pytest.param([2**62 + 1, None], _integer_feature(8), pd.Series([2**62 + 1, pd.NA], dtype="Int64"),
-                 id="large_int_with_null"),
-    # 2**53 + 1 is the first int a float rounds (to 2**53), so it must not be converted through floats
-    pytest.param([2**53 + 1, None], _integer_feature(8), pd.Series([2**53 + 1, pd.NA], dtype="Int64"),
-                 id="float_boundary_with_null"),
-    pytest.param([-(2**53 + 1), 1], _integer_feature(8), pd.Series([-(2**53 + 1), 1], dtype="int64"),
-                 id="negative_float_boundary"),
-    pytest.param(["9007199254740993", None], _integer_feature(8),
-                 pd.Series([9007199254740993, pd.NA], dtype="Int64"), id="large_int_string_with_null"),
-    pytest.param([-(2**63), 2**63 - 1], _integer_feature(8), pd.Series([-(2**63), 2**63 - 1], dtype="int64"),
-                 id="int64_limits"),
-    pytest.param([2**63 + 1, 1], _integer_feature(8, unsigned=True), pd.Series([2**63 + 1, 1], dtype="uint64"),
-                 id="uint64_above_int64"),
-    pytest.param([2**63], _integer_feature(8, unsigned=True), pd.Series([2**63], dtype="uint64"),
-                 id="uint64_single_above_int64"),
-    pytest.param([2**64 - 1, None], _integer_feature(8, unsigned=True),
-                 pd.Series([2**64 - 1, pd.NA], dtype="UInt64"), id="uint64_limit_with_null"),
-])
-def test_format_integer_column_precision(
-    container: str,
-    values: list[Any],
-    feature: dict[str, Any],
-    expected: pd.Series,
-):
-    """Test 64-bit integers keep their exact values; they are never passed through floats."""
-    column = _make_integer_column(container, values)
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         result = FeatureSerializer.format_column(column, feature)
@@ -739,15 +712,25 @@ INVALID_INTEGER_COLUMNS = [
     pytest.param([-129, None], _integer_feature(1), id="Int8_below"),
     pytest.param([256, None], _integer_feature(1, unsigned=True), id="UInt8_above"),
     pytest.param([2**31], _integer_feature(4), id="int32_above"),
+    pytest.param([2**32], _integer_feature(4, unsigned=True), id="uint32_above"),
     pytest.param(["70000"], _integer_feature(2), id="int16_string_above"),
     pytest.param(["1e5", None], _integer_feature(2, unsigned=True), id="UInt16_scientific_string_above"),
     pytest.param([65536.0], _integer_feature(2, unsigned=True), id="uint16_float_above"),
     pytest.param([2**63], _integer_feature(8), id="int64_above"),
+    pytest.param([-(2**63) - 1, 5], _integer_feature(8), id="int64_below"),
+    # The float max, used to mean infinity by engine, is far outside every integer dtype
+    pytest.param([1, sys.float_info.max], _integer_feature(8), id="int64_float_max"),
+    pytest.param([1, None, -sys.float_info.max], _integer_feature(8), id="Int64_negative_float_max"),
+    pytest.param([sys.float_info.max, None], _integer_feature(8, unsigned=True), id="UInt64_float_max"),
+    # Values a float holds exactly, outside the range even when mixed with others in range
+    pytest.param([-1, 2**63], _integer_feature(8), id="int64_negative_and_above"),
+    pytest.param([-1, 2**63, None], _integer_feature(8, unsigned=True), id="UInt64_negative_and_above_with_null"),
+    pytest.param([2**64, None], _integer_feature(8, unsigned=True), id="UInt64_above"),
 ]
 """Integer columns with values that cannot be formatted, as (values, feature)."""
 
 
-@pytest.mark.parametrize("container", list(INTEGER_COLUMN_CONTAINERS))
+@pytest.mark.parametrize("container", list(COLUMN_CONTAINERS))
 @pytest.mark.parametrize(("values", "feature"), INVALID_INTEGER_COLUMNS)
 def test_format_integer_column_raises(container: str, values: list[Any], feature: dict[str, Any]):
     """Test the integer formatter raises for negative unsigned, infinite, or unparsable values."""
@@ -756,7 +739,7 @@ def test_format_integer_column_raises(container: str, values: list[Any], feature
         FeatureSerializer._format_integer_column(column, feature, name="a")
 
 
-@pytest.mark.parametrize("container", list(INTEGER_COLUMN_CONTAINERS))
+@pytest.mark.parametrize("container", list(COLUMN_CONTAINERS))
 @pytest.mark.parametrize(("values", "feature"), INVALID_INTEGER_COLUMNS)
 def test_format_integer_column_fallback(container: str, values: list[Any], feature: dict[str, Any]):
     """Test integer columns that cannot be formatted keep their values; infinities and nulls never become 0."""
@@ -810,6 +793,63 @@ def test_format_integer_column_index_and_name():
     pd.testing.assert_series_equal(result, pd.Series([1, pd.NA, 3], index=index, name="c", dtype="Int64"))
 
 
+# 2**53 + 1 is the first int a float rounds (to 2**53)
+@pytest.mark.parametrize(("values", "feature", "expected"), [
+    pytest.param([2**53 + 1, -(2**53 + 1)], _integer_feature(8),
+                 pd.Series([2**53 + 1, -(2**53 + 1)], dtype="int64"), id="int64_beyond_float"),
+    pytest.param([1234567890123456789, None], _integer_feature(1, unique=True),
+                 pd.Series([1234567890123456789, pd.NA], dtype="Int64"), id="Int64_id_with_null"),
+    pytest.param([-(2**63), 2**63 - 1], _integer_feature(8),
+                 pd.Series([-(2**63), 2**63 - 1], dtype="int64"), id="int64_limits"),
+    pytest.param([0, 2**64 - 1], _integer_feature(8, unsigned=True),
+                 pd.Series([0, 2**64 - 1], dtype="uint64"), id="uint64_limits"),
+    pytest.param([2**64 - 1, None, 0], _integer_feature(8, unsigned=True),
+                 pd.Series([2**64 - 1, pd.NA, 0], dtype="UInt64"), id="UInt64_limits_with_null"),
+    pytest.param(["9007199254740993", None], _integer_feature(8),
+                 pd.Series([2**53 + 1, pd.NA], dtype="Int64"), id="digit_strings"),
+    # Other values in the same column are still truncated toward zero
+    pytest.param([2**53 + 1, 1.9, -1.9, "2.5", "1e3", None], _integer_feature(8),
+                 pd.Series([2**53 + 1, 1, -1, 2, 1000, pd.NA], dtype="Int64"), id="mixed_objects"),
+])
+def test_format_integer_column_exact_parsed_ints(values: list[Any], feature: dict[str, Any], expected: pd.Series):
+    """Test ints and digit strings of a list or object Series beyond what a float holds are kept exactly."""
+    column = _make_integer_column("list", values)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result = FeatureSerializer.format_column(column, feature)
+    pd.testing.assert_series_equal(result, expected)
+
+
+def test_format_integer_column_exact_string_series():
+    """Test digit strings of a string Series beyond what a float holds are kept exactly."""
+    column = pd.Series(["9007199254740993", None], dtype="string")
+    result = FeatureSerializer.format_column(column, _integer_feature(8))
+    pd.testing.assert_series_equal(result, pd.Series([2**53 + 1, pd.NA], dtype="Int64"))
+
+
+@pytest.mark.parametrize("feature", [
+    pytest.param(_integer_feature(8), id="int64"),
+    pytest.param(_integer_feature(8, bounds={"null_observed": True}), id="Int64"),
+    pytest.param(_integer_feature(4), id="int32"),
+])
+@pytest.mark.parametrize("make_column", [
+    pytest.param(lambda: pd.Series([1.9, 2.0, -2.5]), id="float64_series"),
+    pytest.param(lambda: pd.Series([1.9, 2.0, -2.5], dtype="Float64"), id="Float64_series"),
+    pytest.param(lambda: pd.Series([1.5, 2.5, -2.5], dtype="float32"), id="float32_series"),
+    pytest.param(lambda: np.array([1.9, 2.0, -2.5]), id="float64_ndarray"),
+])
+def test_format_integer_column_never_reuses_input(make_column: Callable[[], Any], feature: dict[str, Any]):
+    """Test the ints are never written over the floats of a given array or Series, only over parsed ones."""
+    column = make_column()
+    result = FeatureSerializer.format_column(column, feature)
+    assert not np.shares_memory(np.asarray(column), np.asarray(result, dtype=result.dtype.name.lower()))
+    expected = make_column()
+    if isinstance(column, pd.Series):
+        pd.testing.assert_series_equal(column, expected)
+    else:
+        np.testing.assert_array_equal(column, expected)
+
+
 def test_deserialize_integer_json_cases():
     """Test integer cases deserialized from JSON keep their values, and JSON nulls become NA rather than 0."""
     features = {
@@ -817,13 +857,14 @@ def test_deserialize_integer_json_cases():
         "b": _integer_feature(8, unsigned=True),
         "c": _integer_feature(8),
     }
-    data = json.loads("[[1, 0, 4611686018427387905], [null, 18446744073709551615, null], [1e3, null, 0]]")
+    # The engine's numbers are 64-bit floats, so large ints are those a float holds exactly
+    data = json.loads("[[1, 0, 4611686018427387904], [null, 9223372036854775808, null], [1e3, null, -1.9]]")
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         df = FeatureSerializer.deserialize(data, list(features), features=features)
     expected = pd.DataFrame({
         "a": pd.Series([1, pd.NA, 1000], dtype="Int16"),
-        "b": pd.Series([0, 2**64 - 1, pd.NA], dtype="UInt64"),
-        "c": pd.Series([2**62 + 1, pd.NA, 0], dtype="Int64"),
+        "b": pd.Series([0, 2**63, pd.NA], dtype="UInt64"),
+        "c": pd.Series([2**62, pd.NA, -1], dtype="Int64"),
     })
     pd.testing.assert_frame_equal(df, expected)
