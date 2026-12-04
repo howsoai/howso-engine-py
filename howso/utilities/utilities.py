@@ -1177,53 +1177,6 @@ def check_feature_names(features: Mapping, expected_feature_names: Collection, r
     return ret_value
 
 
-def build_react_series_df(react_series_response: Mapping, series_index: str | None = None) -> pd.DataFrame:
-    """
-    Build a DataFrame from the response from react_series.
-
-    If series_index is set, use that
-    as a name for an additional feature that will be the series index.
-
-    Parameters
-    ----------
-    react_series_response : Mapping
-        The response dictionary from a call to react_series.
-    series_index : str
-        The name of the series index feature, which will index each series in
-        the form 'series_<idx>', e.g., series_1, series_1, ..., series_n.
-        If None, does not include the series index feature in the returned
-        DataFrame.
-
-    Returns
-    -------
-    pd.DataFrame
-        A Pandas DataFrame defined by the action features and series data in
-        the react_series response. Optionally includes a series index feature.
-    """
-    # Columns are defined by action_features
-    columns = react_series_response["details"]["action_features"]
-    # Series data from the response
-    series = react_series_response["action"]
-
-    if series_index:
-        # If series_index is specified, include it as a feature
-        columns.insert(0, series_index)
-        # >> 'row.insert(...) or row':
-        # Insert the series index into the row and append that row to
-        # the 'data' list immediately. 'insert()' returns None, so 'None or row' will resolve
-        # to 'row' which will, at that point, have the series index inserted.
-        #
-        # >> 'row for idx, sublist in enumerate(series) for row in sublist':
-        # Each item (aka 'sublist') in series is a list of data rows; evaluate every row in
-        # sublist for every sublist in series.
-        data = [row.insert(0, f"series_{idx + 1}") or row for idx, sublist in enumerate(series) for row in sublist]
-    else:
-        # Else use just the data returned by react_series
-        data = [row for sublist in series for row in sublist]
-
-    return pd.DataFrame(data, columns=columns)
-
-
 def date_format_is_iso(f: str) -> bool:
     """
     Check if datetime format is ISO8601.

@@ -253,41 +253,6 @@ def test_validate_case_indices():
     utils.validate_case_indices([["test", 0], ("test", 1)])
 
 
-def test_build_react_series_df():
-    """
-    Tests that build_react_series_df correctly builds the DataFrame.
-
-    Also tests that it includes the series index feature when specified.
-    """
-    test_react_series_response = {
-        'details': {'action_features': ['id', 'x', 'y']},
-        'action': [
-            [["A", 1, 2], ["A", 2, 2]],
-            [["B", 4, 4], ["B", 6, 7], ["B", 8, 9]]
-        ]
-    }
-
-    # Without the series index feature
-    columns = test_react_series_response['details']['action_features']
-    expected_data = [["A", 1, 2], ["A", 2, 2], ["B", 4, 4], ["B", 6, 7], ["B", 8, 9]]
-    expected_df = pd.DataFrame(expected_data, columns=columns)
-    df = utils.build_react_series_df(test_react_series_response)
-    assert df.equals(expected_df)
-
-    # With the series index feature
-    columns = [".series"] + columns
-    expected_data = [
-        ["series_1", "A", 1, 2],
-        ["series_1", "A", 2, 2],
-        ["series_2", "B", 4, 4],
-        ["series_2", "B", 6, 7],
-        ["series_2", "B", 8, 9]
-    ]
-    expected_df = pd.DataFrame(expected_data, columns=columns)
-    df = utils.build_react_series_df(test_react_series_response, series_index='.series')
-    assert df.equals(expected_df)
-
-
 @pytest.mark.parametrize('date_str, format_str', (
     ("2020-01-01", "%Y-%m-%d"),
     ("20200101", "%Y%m%d"),

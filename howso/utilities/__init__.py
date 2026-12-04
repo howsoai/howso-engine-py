@@ -45,7 +45,6 @@ from howso.utilities.tokenizing import (
 )
 from howso.utilities.utilities import (  # noqa: F401
     align_data,
-    build_react_series_df,
     check_feature_names,
     date_format_is_iso,
     date_to_epoch,
@@ -110,7 +109,6 @@ __all__ = [
     "auto_progress_forced",
     "auto_progress_scope",
     "auto_reporter",
-    "build_react_series_df",
     "check_feature_names",
     "date_format_is_iso",
     "date_to_epoch",

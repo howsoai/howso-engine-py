@@ -306,6 +306,53 @@ def accumulate_react_result(accumulated_result: dict[str, Any], result: Mapping[
     return accumulated_result
 
 
+def flatten_react_series_action_values(
+    series: list[list[list[Any]]],
+    action_features: list[str],
+    series_index: str | None = None,
+) -> tuple[list[list[Any]], list[str]]:
+    """
+    Flatten the series of a react series response into a single list of case rows.
+
+    Parameters
+    ----------
+    series : list of list of list
+        The action values of a react series response, a list of case rows for each series.
+        NOTE: This list is consumed (left empty) so that the returned rows hold the only references to the
+        case data, and when `series_index` is specified the rows are mutated in place.
+    action_features : list of str
+        The feature names corresponding to the values of each row.
+        NOTE: This list is mutated when `series_index` is set.
+    series_index : str, optional
+        When specified, the name of a column to prepend to each row, which identifies the series a
+        row belongs to in the form ``series_<n>`` (starting from 1).
+
+    Returns
+    -------
+    list of list
+        The case rows of all series, in series order.
+    list of str
+        The column names corresponding to the values of each row.
+    """
+    if series_index:
+        action_features.insert(0, series_index)
+
+    flattened: list[list[Any]] = []
+    # Take each series out of `series` as its rows are moved, so that no list of rows is held twice and
+    # the rows can be freed as soon as they are consumed. Reversed so that `list.pop` takes them in order.
+    series.reverse()
+    idx = 0
+    while series:
+        rows = series.pop()
+        idx += 1
+        if series_index:
+            label = f"series_{idx}"
+            for row in rows:
+                row.insert(0, label)
+        flattened.extend(rows)
+    return flattened, action_features
+
+
 def random_handle() -> str:
     """
     Generate a random 6 byte hexadecimal handle.

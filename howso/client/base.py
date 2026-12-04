@@ -3604,21 +3604,21 @@ class AbstractHowsoClient(ABC):
             if isinstance(progress_callback, Callable):
                 progress_callback(progress, response)
 
-        # put all details under the 'details' key
-        action = response.pop("action")
-        response = {"action": action, "details": response}
+        action_values = response.pop("action_values", [])
 
         # If the number of series generated is less then requested, raise
         # warning, for generative reacts
         if desired_conviction is not None:
-            len_action = len(response["action"])
             internals.insufficient_generation_check(
-                num_series_to_generate, len_action,
+                num_series_to_generate, len(action_values),
                 suppress_warning=suppress_warning
             )
 
-        series_df = util.build_react_series_df(response, series_index=series_index)
-        return Reaction(series_df, response.get("details", {}), feature_attributes, tokenizer=self._tokenizer)
+        # Flatten the series into case rows, the remainder of the response are the details
+        action_values, response["action_features"] = internals.flatten_react_series_action_values(
+            action_values, response["action_features"], series_index=series_index)
+
+        return Reaction(action_values, response, feature_attributes, tokenizer=self._tokenizer)
 
     def _react_series(self, trainee_id: str, params: dict):
         """
@@ -3645,16 +3645,11 @@ class AbstractHowsoClient(ABC):
         if batch_result is None or batch_result.get("action_values") is None:
             raise ValueError("Invalid parameters passed to react_series.")
 
-        ret = dict()
         batch_result = util.replace_doublemax_with_infinity(batch_result)
 
-        # batch_result always has action_features and action_values
-        ret["action_features"] = batch_result.pop("action_features") or []
-        ret["action"] = batch_result.pop("action_values") or []
-
-        # ensure all the details items are output as well
-        for k, v in batch_result.items():
-            ret[k] = [] if v is None else v
+        # Action values, action features and all the details items should always be defined
+        ret = {k: [] if v is None else v for k, v in batch_result.items()}
+        ret.setdefault("action_features", [])
 
         return ret, in_size, out_size
 
@@ -3920,16 +3915,11 @@ class AbstractHowsoClient(ABC):
         if batch_result is None or batch_result.get("action_values") is None:
             raise ValueError("Invalid parameters passed to react_series_stationary.")
 
-        ret = dict()
         batch_result = util.replace_doublemax_with_infinity(batch_result)
 
-        # batch_result always has action_features and action_values
-        ret["action_features"] = batch_result.pop("action_features") or []
-        ret["action_values"] = batch_result.pop("action_values") or []
-
-        # ensure all the details items are output as well
-        for k, v in batch_result.items():
-            ret[k] = [] if v is None else v
+        # Action values, action features and all the details items should always be defined
+        ret = {k: [] if v is None else v for k, v in batch_result.items()}
+        ret.setdefault("action_features", [])
 
         return ret, in_size, out_size
 

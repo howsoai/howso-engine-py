@@ -251,7 +251,7 @@ class FeatureSerializer:
         ----------
         data : list of list
             The context data.
-            NOTE: This data is consumed as it is converted into Series objects.
+            NOTE: The data list will be mutated, its values removed, as it is converted into Series objects.
         columns : Sequence of str, optional
             The case column mapping. The order corresponds to the order of cases in `data` and the order of
             the columns in the returned DataFrame.
@@ -301,24 +301,26 @@ class FeatureSerializer:
                     f"encountered row with {len(row)}."
                 )
 
-        formatted_columns: dict[int, pd.Series] = {}
+        formatted_columns: list[pd.Series] = []
         # Work from the last column back: `list.pop` takes each value out of its row, so the column list
         # holds the only reference to each value and they are freed once the column is converted.
         for position in reversed(range(n_cols)):
             name = columns[position]
             attributes = features.get(name) if features is not None else None
             values = [row.pop() for row in rows]
-            formatted_columns[position] = cls.format_column(
-                column=values,
-                name=name,
-                index=index,
-                feature=attributes,
-                tokenizer=tokenizer,
+            formatted_columns.append(
+                cls.format_column(
+                    column=values,
+                    name=name,
+                    index=index,
+                    feature=attributes,
+                    tokenizer=tokenizer,
+                )
             )
             del values
         rows.clear()
-        # Back into column order, which is the order the DataFrame takes its columns in
-        return {position: formatted_columns[position] for position in range(n_cols)}
+        # The columns were converted last to first, so reverse them back into column order
+        return dict(enumerate(reversed(formatted_columns)))
 
     @classmethod
     def format_dataframe(
