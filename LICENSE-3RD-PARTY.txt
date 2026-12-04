@@ -27,12 +27,12 @@ THE SOFTWARE.
 
 
 PyYAML
-6.0.3
+6.0.4
 MIT License
 Kirill Simonov
 https://pyyaml.org/
 YAML parser and emitter for Python
-/home/runner/work/_temp/licenses/lib/python3.12/site-packages/pyyaml-6.0.3.dist-info/licenses/LICENSE
+/home/runner/work/_temp/licenses/lib/python3.12/site-packages/pyyaml-6.0.4.dist-info/licenses/LICENSE
 Copyright (c) 2017-2021 Ingy döt Net
 Copyright (c) 2006-2016 Kirill Simonov
 
@@ -90,12 +90,12 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 certifi
-2026.10.23
+2026.11.20
 Mozilla Public License 2.0 (MPL 2.0)
 Kenneth Reitz
 https://github.com/certifi/python-certifi
 Python package for providing Mozilla's CA Bundle.
-/home/runner/work/_temp/licenses/lib/python3.12/site-packages/certifi-2026.10.23.dist-info/licenses/LICENSE
+/home/runner/work/_temp/licenses/lib/python3.12/site-packages/certifi-2026.11.20.dist-info/licenses/LICENSE
 This package contains a modified version of ca-bundle.crt:
 
 ca-bundle.crt -- Bundle of CA Root Certificates
@@ -119,12 +119,12 @@ one at http://mozilla.org/MPL/2.0/.
 
 
 charset-normalizer
-3.5.2
+3.5.3
 MIT
 "Ahmed R. TAHRI" <tahri.ahmed@proton.me>
 https://github.com/jawah/charset_normalizer/blob/master/CHANGELOG.md
 The Real First Universal Charset Detector. Open, modern and actively maintained alternative to Chardet.
-/home/runner/work/_temp/licenses/lib/python3.12/site-packages/charset_normalizer-3.5.2.dist-info/licenses/LICENSE
+/home/runner/work/_temp/licenses/lib/python3.12/site-packages/charset_normalizer-3.5.3.dist-info/licenses/LICENSE
 MIT License
 
 Copyright (c) 2025 TAHRI Ahmed R.
@@ -1370,12 +1370,12 @@ Public License instead of this License.  But first, please read
 
 
 packaging
-26.3
+26.4
 Apache-2.0 OR BSD-2-Clause
 Donald Stufft <donald@stufft.io>
 https://github.com/pypa/packaging
 Core utilities for Python packages
-/home/runner/work/_temp/licenses/lib/python3.12/site-packages/packaging-26.3.dist-info/licenses/LICENSE
+/home/runner/work/_temp/licenses/lib/python3.12/site-packages/packaging-26.4.dist-info/licenses/LICENSE
 This software is made available under the terms of *either* of the licenses
 found in LICENSE.APACHE or LICENSE.BSD. Contributions to this software is made
 under the terms of *both* these licenses.
@@ -2768,12 +2768,12 @@ DEALINGS IN THE SOFTWARE.
 
 
 regex
-2026.11.19
+2026.11.30
 Apache-2.0 AND CNRI-Python
 Matthew Barnett <regex@mrabarnett.plus.com>
 https://github.com/mrabarnett/mrab-regex
 Alternative regular expression module, to replace re.
-/home/runner/work/_temp/licenses/lib/python3.12/site-packages/regex-2026.11.19.dist-info/licenses/LICENSE.txt
+/home/runner/work/_temp/licenses/lib/python3.12/site-packages/regex-2026.11.30.dist-info/licenses/LICENSE.txt
 This work was derived from the 're' module of CPython 2.6 and CPython 3.1,
 copyright (c) 1998-2001 by Secret Labs AB and licensed under CNRI's Python 1.6
 license.
