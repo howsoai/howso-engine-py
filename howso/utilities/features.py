@@ -7,7 +7,7 @@ from enum import Enum
 from functools import partial
 import json
 import locale
-from typing import Any, cast, TYPE_CHECKING, TypeAlias
+from typing import Any, TYPE_CHECKING, TypeAlias
 import warnings
 from zoneinfo import ZoneInfo
 
@@ -252,19 +252,14 @@ class FeatureSerializer:
         data : list of list
             The context data.
         columns : Sequence of str, optional
-            The case column mapping. The order corresponds to the order of cases in output.
-            `columns` must be provided for non-DataFrame Iterables.
-
-            The order corresponds to how the data will be mapped to columns in
-            the output. Ignored for list of dict where the dict key is the column
-            name.
-        features : Mapping, default None
-            (Optional) The dictionary of feature name to feature attributes.
-
+            The case column mapping. The order corresponds to the order of cases in `data` and the order of
+            the columns in the returned DataFrame.
+        features : Mapping, optional
+            The dictionary of feature name to feature attributes.
             If not specified, no column typing will be attempted.
         index : pandas.Index, optional
             The index of the resulting DataFrame. Defaults to a RangeIndex.
-        tokenizer : TokenizerProtocol, default None
+        tokenizer : TokenizerProtocol, optional
             An object that satisfies :class:`howso.client.protocols.TokenizerProtocol`. Provides a tokenizer and
             `detokenize` method for processing tokenizable strings. If not specified, defaults to using
             :class:`howso.utilities.HowsoTokenizer`.
@@ -277,11 +272,11 @@ class FeatureSerializer:
         data = [] if data is None else data  # pyright: ignore[reportUnnecessaryComparison]
         columns = list(columns)
 
-        # One shared index, so no column needs aligning when the frame is built. Taken before the rows are consumed.
+        # One shared index, so no column needs aligning when the frame is built.
         index = pd.RangeIndex(len(data)) if index is None else index
 
         formatted_columns = cls._convert_columns(data, columns, index, features=features, tokenizer=tokenizer)
-        df = pd.DataFrame(dict(enumerate(formatted_columns)), index=index, copy=False)
+        df = pd.DataFrame(formatted_columns, index=index)
         del formatted_columns
         df.columns = pd.Index(columns)
         return df
@@ -295,8 +290,8 @@ class FeatureSerializer:
         *,
         features: Mapping[str, Any] | None = None,
         tokenizer: TokenizerProtocol | None = None,
-    ) -> list[pd.Series]:
-        """Convert and consume each column of `rows` into an array of its final dtype, in column order."""
+    ) -> dict[int, pd.Series]:
+        """Convert each column of `rows` into a Series of its final dtype, in column order."""
         n_cols = len(columns)
         for row in rows:
             if len(row) != n_cols:
@@ -305,23 +300,20 @@ class FeatureSerializer:
                     f"encountered row with {len(row)}."
                 )
 
-        formatted_columns: list[pd.Series | None] = [None] * n_cols
-
-        # Work from the last column back: `list.pop` takes each value out of its row, so the
-        # column list holds the only reference to each value and they are freed once converted.
-        for position in reversed(range(n_cols)):
-            attributes = features.get(columns[position]) if features is not None else None
-            values = [row.pop() for row in rows]
+        formatted_columns: dict[int, pd.Series] = {}
+        for position, name in enumerate(columns):
+            attributes = features.get(name) if features is not None else None
+            # One column at a time, so the unformatted values of only one column are held at once
+            values = [row[position] for row in rows]
             formatted_columns[position] = cls.format_column(
                 column=values,
-                name=columns[position],
+                name=name,
                 index=index,
                 feature=attributes,
                 tokenizer=tokenizer,
             )
             del values
-        rows.clear()
-        return cast(list[pd.Series], formatted_columns)
+        return formatted_columns
 
     @classmethod
     def format_dataframe(
@@ -337,7 +329,6 @@ class FeatureSerializer:
         .. note::
 
             Returns a new DataFrame unless no column needs formatting, in which case `df` itself is returned.
-            Even when a new DataFrame is returned, the column data may still be only a shallow copy.
 
         Parameters
         ----------
@@ -356,22 +347,22 @@ class FeatureSerializer:
             The formatted data.
         """
         columns = [df.iloc[:, position] for position in range(df.shape[1])]
-        formatted_columns: list[pd.Series] = []
-        for label, column in zip(df.columns, columns, strict=True):
+        formatted_columns: dict[int, pd.Series] = {}
+        for position, (label, column) in enumerate(zip(df.columns, columns, strict=True)):
             try:
                 attributes = features[label]
             except (TypeError, KeyError):
                 # Column not in feature attributes, keep it as is
-                formatted_columns.append(column)
+                formatted_columns[position] = column
                 continue
-            formatted_columns.append(cls.format_column(column, attributes, tokenizer=tokenizer))
+            formatted_columns[position] = cls.format_column(column, attributes, tokenizer=tokenizer)
 
         if all(formatted is column for formatted, column in zip(formatted_columns, columns, strict=True)):
             # Nothing was formatted, so there is no need to rebuild the frame
             return df
         del columns
 
-        df_new = pd.DataFrame(dict(enumerate(formatted_columns)), index=df.index, copy=False)
+        df_new = pd.DataFrame(formatted_columns, index=df.index)
         del formatted_columns
         df_new.columns = df.columns
         return df_new
