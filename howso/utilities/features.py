@@ -251,6 +251,7 @@ class FeatureSerializer:
         ----------
         data : list of list
             The context data.
+            NOTE: This data is consumed as it is converted into Series objects.
         columns : Sequence of str, optional
             The case column mapping. The order corresponds to the order of cases in `data` and the order of
             the columns in the returned DataFrame.
@@ -272,7 +273,7 @@ class FeatureSerializer:
         data = [] if data is None else data  # pyright: ignore[reportUnnecessaryComparison]
         columns = list(columns)
 
-        # One shared index, so no column needs aligning when the frame is built.
+        # One shared index, so no column needs aligning when the frame is built. Taken before the rows are consumed.
         index = pd.RangeIndex(len(data)) if index is None else index
 
         formatted_columns = cls._convert_columns(data, columns, index, features=features, tokenizer=tokenizer)
@@ -291,7 +292,7 @@ class FeatureSerializer:
         features: Mapping[str, Any] | None = None,
         tokenizer: TokenizerProtocol | None = None,
     ) -> dict[int, pd.Series]:
-        """Convert each column of `rows` into a Series of its final dtype, in column order."""
+        """Convert and consume each column of `rows` into a Series of its final dtype, in column order."""
         n_cols = len(columns)
         for row in rows:
             if len(row) != n_cols:
@@ -301,10 +302,12 @@ class FeatureSerializer:
                 )
 
         formatted_columns: dict[int, pd.Series] = {}
-        for position, name in enumerate(columns):
+        # Work from the last column back: `list.pop` takes each value out of its row, so the column list
+        # holds the only reference to each value and they are freed once the column is converted.
+        for position in reversed(range(n_cols)):
+            name = columns[position]
             attributes = features.get(name) if features is not None else None
-            # One column at a time, so the unformatted values of only one column are held at once
-            values = [row[position] for row in rows]
+            values = [row.pop() for row in rows]
             formatted_columns[position] = cls.format_column(
                 column=values,
                 name=name,
@@ -313,7 +316,9 @@ class FeatureSerializer:
                 tokenizer=tokenizer,
             )
             del values
-        return formatted_columns
+        rows.clear()
+        # Back into column order, which is the order the DataFrame takes its columns in
+        return {position: formatted_columns[position] for position in range(n_cols)}
 
     @classmethod
     def format_dataframe(
