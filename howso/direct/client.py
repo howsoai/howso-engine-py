@@ -442,7 +442,7 @@ class HowsoDirectClient(AbstractHowsoClient):
 
                 warning_list = data.get("warnings") or []
                 for w in warning_list:
-                    warnings.warn(w, category=HowsoWarning, stacklevel=2)
+                    warnings.warn(w, category=HowsoWarning, stacklevel=3)
 
                 return data.get("payload")
             return data  # noqa: TRY300

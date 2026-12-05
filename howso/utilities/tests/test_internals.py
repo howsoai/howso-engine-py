@@ -827,3 +827,45 @@ def test_react_in_batches_accumulates_case_table_details(concurrency: int | None
     assert len(react.batch_params) == 3
     assert result["influential_cases"] == {"features": ["x"], "values": [[[i]] for i in range(5)]}
     assert result["predicted_values_for_case"] == {"features": ["x"], "values": [[i] for i in range(5)]}
+
+
+@pytest.mark.parametrize(("series_index", "expected_columns", "expected_rows"), (
+    (
+        None,
+        ["id", "x", "y"],
+        [["A", 1, 2], ["A", 2, 2], ["B", 4, 4], ["B", 6, 7], ["B", 8, 9]],
+    ),
+    (
+        ".series",
+        [".series", "id", "x", "y"],
+        [
+            ["series_1", "A", 1, 2],
+            ["series_1", "A", 2, 2],
+            ["series_2", "B", 4, 4],
+            ["series_2", "B", 6, 7],
+            ["series_2", "B", 8, 9],
+        ],
+    ),
+))
+def test_flatten_react_series_action_values(
+    series_index: str | None, expected_columns: list[str], expected_rows: list[list[Any]],
+):
+    """Test that flatten_react_series_action_values flattens series into rows, optionally including the series index."""
+    action_features = ["id", "x", "y"]
+    series = [
+        [["A", 1, 2], ["A", 2, 2]],
+        [["B", 4, 4], ["B", 6, 7], ["B", 8, 9]],
+    ]
+    rows, columns = internals.flatten_react_series_action_values(series, action_features, series_index=series_index)
+    assert rows == expected_rows
+    assert columns == expected_columns
+    assert action_features == expected_columns
+    # The series are consumed, so the returned rows hold the only references to the case data
+    assert series == []
+
+
+def test_flatten_react_series_action_values_empty():
+    """Test that flatten_react_series_action_values handles a response of no series."""
+    rows, columns = internals.flatten_react_series_action_values([], ["x"], series_index=".series")
+    assert rows == []
+    assert columns == [".series", "x"]

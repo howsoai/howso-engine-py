@@ -9,28 +9,33 @@ from howso.utilities import infer_feature_attributes
 
 
 def test_cases_with_details_add_reaction():
-    """Tests that `Reaction` `add_reaction` works with different data types."""
+    """Tests that `Reaction` `accumulate` works with actions given as a DataFrame or as serialized rows."""
     df = pd.DataFrame({
         "nom": ["a", "b", "c", "d"],
         "datetime": ["2020-09-12T09:09:09", "2020-10-12T10:10:10", "2020-12-12T12:12:12", "2020-10-11T11:11:11"],
         "num": [1, 2, 3, 4]
     })
+    # Action values arrive from the engine as rows of serialized values (datetimes as strings)
+    rows = df.values.tolist()
     df["datetime"] = pd.to_datetime(df["datetime"])
+    df_orig = df.copy()
 
-    react_response = {
-        "details": {"action_features": df.columns.tolist()},
-        "action": df,
-    }
+    details = {"action_features": df.columns.tolist()}
     attributes = infer_feature_attributes(df, default_time_zone="UTC")
 
-    cwd = Reaction(react_response['action'], react_response['details'], attributes)
-    cwd.accumulate(Reaction(react_response['action'].to_dict(), react_response['details'], attributes))
-    # List of dicts
-    cwd.accumulate(Reaction(react_response['action'].to_dict(orient='records'), react_response['details'], attributes))
-    cwd.accumulate(Reaction(react_response['action'], react_response['details'], attributes))
+    cwd = Reaction(df, details, attributes)
+    pd.testing.assert_frame_equal(df_orig, cwd["action"])
+
+    # List of rows, which are consumed as they are deserialized
+    cwd.accumulate(Reaction(rows, details, attributes))
+    assert rows == []
+    cwd.accumulate(Reaction(df, details, attributes))
+
+    pd.testing.assert_frame_equal(df_orig, df)  # original df not modified
 
     assert cwd["details"].get("action_features") == df.columns.tolist()
-    assert cwd['action'].shape[0] == 16
+    assert cwd["action"].columns.tolist() == df.columns.tolist()
+    assert cwd["action"].shape[0] == 12
 
 
 def test_action_and_context_features():
@@ -88,25 +93,29 @@ def test_accumulate_does_not_mutate_source_reactions():
 
 
 def test_cases_with_details_instantiate():
-    """Tests that `Reaction` can be instantiated with different data types."""
+    """Tests that `Reaction` can be instantiated with a DataFrame or with serialized rows."""
     df = pd.DataFrame({
+        "id": [1, 2, 4, 8],
         "nom": ["a", "b", "c", "d"],
         "datetime": ["2020-09-12T09:09:09", "2020-10-12T10:10:10", "2020-12-12T12:12:12", "2020-10-11T11:11:11"]
     })
-    react_response = {
-        'details': {'action_features': ['datetime']},
-        'action': df
-    }
-    attributes = infer_feature_attributes(df, default_time_zone="UTC")
+    details = {"action_features": ["id", "nom", "datetime"]}
+    attributes = infer_feature_attributes(df, default_time_zone="UTC", enable_suggestions=False)
 
-    cwd = Reaction(react_response['action'], react_response['details'], attributes)
-    assert cwd['action'].shape[0] == 4
+    cwd = Reaction(df.copy(), details, attributes)
+    assert cwd["action"].columns.tolist() == ["id", "nom", "datetime"]
+    assert cwd["action"].shape[0] == 4
+    assert len(cwd["action"].dtypes) == 3
 
-    cwd = Reaction(react_response['action'].to_dict(), react_response['details'], attributes)
-    assert cwd['action'].shape[0] == 4
+    # List of rows, with values in the order of the action features
+    cwd = Reaction(df.values.tolist(), details, attributes)
+    assert cwd["action"].columns.tolist() == ["id", "nom", "datetime"]
+    assert cwd["action"].shape[0] == 4
+    assert len(cwd["action"].dtypes) == 3
 
-    cwd = Reaction(react_response['action'].to_dict(orient='records'), react_response['details'], attributes)
-    assert cwd['action'].shape[0] == 4
+    # The action features are required to map the values of each row to columns
+    with pytest.raises(ValueError, match="action_features"):
+        Reaction(df[["datetime"]].values.tolist(), {}, attributes)
 
 
 def test_multi_table_details_have_consistent_dtypes():
@@ -409,12 +418,16 @@ def test_accumulate_case_details():
     rows = df.values.tolist()
 
     def _make_reaction(case_rows: list[list[Any]]) -> Reaction:
+        # Rows are consumed as they are deserialized, so each detail needs rows of its own
         return Reaction(
             df[["num"]],
             {
                 "action_features": ["num"],
-                "influential_cases": {"features": ["num", "int"], "values": [[row] for row in case_rows]},
-                "predicted_values_for_case": {"features": ["num", "int"], "values": case_rows},
+                "influential_cases": {"features": ["num", "int"], "values": [[list(row)] for row in case_rows]},
+                "predicted_values_for_case": {
+                    "features": ["num", "int"],
+                    "values": [list(row) for row in case_rows],
+                },
             },
             attributes,
         )

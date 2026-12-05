@@ -280,7 +280,7 @@ class Reaction(Mapping[ReactionKey, pd.DataFrame | ReactDetails]):
 
     def __init__(
         self,
-        action: pd.DataFrame | list[Mapping[str, Any]],
+        action: pd.DataFrame | list[list[Any]],
         details: Mapping[str, Any],
         feature_attributes: Mapping[str, Any],
         *,
@@ -387,7 +387,7 @@ class Reaction(Mapping[ReactionKey, pd.DataFrame | ReactDetails]):
         for detail_name, detail in details.items():
             # Special case: context_values
             if detail_name == "context_values":
-                context_columns = details.get("context_features")
+                context_columns = details.get("context_features", [])
                 formatted_details.update({
                     detail_name: deserialize_cases(detail, context_columns, feature_attributes, tokenizer=tokenizer)
                 })
