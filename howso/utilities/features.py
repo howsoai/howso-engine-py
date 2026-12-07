@@ -364,7 +364,7 @@ class FeatureSerializer:
                 continue
             formatted_columns[position] = cls.format_column(column, attributes, tokenizer=tokenizer)
 
-        if all(formatted is column for formatted, column in zip(formatted_columns, columns, strict=True)):
+        if all(formatted is column for formatted, column in zip(formatted_columns.values(), columns, strict=True)):
             # Nothing was formatted, so there is no need to rebuild the frame
             return df
         del columns
