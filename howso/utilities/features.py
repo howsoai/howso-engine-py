@@ -7,7 +7,7 @@ from enum import Enum
 from functools import partial
 import json
 import locale
-from typing import Any, TYPE_CHECKING, TypeAlias
+from typing import Any, overload, TYPE_CHECKING, TypeAlias
 import warnings
 from zoneinfo import ZoneInfo
 
@@ -77,6 +77,30 @@ class FeatureType(Enum):
 
 class FeatureSerializer:
     """Adapter for serialization and deserialization of feature data."""
+
+    @overload
+    @classmethod
+    def serialize(
+        cls,
+        data: None,
+        columns: Sequence[str] | None,
+        features: Mapping[str, Any],
+        *,
+        tokenizer: TokenizerProtocol | None = None,
+        warn: bool = False,
+    ) -> None: ...
+
+    @overload
+    @classmethod
+    def serialize(
+        cls,
+        data: pd.DataFrame | np.ndarray | Iterable[Any],
+        columns: Sequence[str] | None,
+        features: Mapping[str, Any],
+        *,
+        tokenizer: TokenizerProtocol | None = None,
+        warn: bool = False,
+    ) -> list[list[Any]]: ...
 
     @classmethod
     def serialize(  # noqa: PLR0912
