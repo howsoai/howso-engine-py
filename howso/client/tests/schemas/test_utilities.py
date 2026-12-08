@@ -44,7 +44,7 @@ def test_format_case_tables_consumes_values():
 
     assert detail["values"] is values
     assert values == []
-    assert [len(table) for table in tables] == [2, 0, 0, 1]
+    assert [len(table) for table in tables] == [2, 0, 0, 1, 0]
     assert all(table.columns.tolist() == ["num", "nom"] for table in tables)
     assert tables[0]["num"].tolist() == [1.5, 2.5]
     assert tables[0]["nom"].tolist() == ["a", "b"]
