@@ -335,21 +335,20 @@ def flatten_react_series_action_values(
         The column names corresponding to the values of each row.
     """
     if series_index:
+        # Insert the series label for each row
         action_features.insert(0, series_index)
-
-    flattened: list[list[Any]] = []
-    # Take each series out of `series` as its rows are moved, so that no list of rows is held twice and
-    # the rows can be freed as soon as they are consumed. Reversed so that `list.pop` takes them in order.
-    series.reverse()
-    idx = 0
-    while series:
-        rows = series.pop()
-        idx += 1
-        if series_index:
+        for idx, rows in enumerate(series, start=1):
             label = f"series_{idx}"
             for row in rows:
                 row.insert(0, label)
-        flattened.extend(rows)
+
+    # Take each series out of `series` as its rows are moved, so that no list of rows is held twice and
+    # the rows can be freed as soon as they are consumed. Reversed so that `list.pop` takes them in order.
+    flattened: list[list[Any]] = []
+    series.reverse()
+    while series:
+        flattened.extend(series.pop())
+
     return flattened, action_features
 
 
