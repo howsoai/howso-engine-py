@@ -34,7 +34,6 @@ if TYPE_CHECKING:
     from pandas._typing import AstypeArg, DtypeObj
 
 __all__ = [
-    "ColumnValues",
     "FeatureSerializer",
     "FeatureType",
     "deserialize_cases",
@@ -401,7 +400,7 @@ class FeatureSerializer:
     @classmethod
     def format_column(  # noqa: PLR0911, PLR0912
         cls,
-        column: ColumnValues,
+        column: list[Any] | pd.Series | np.ndarray,
         feature: Mapping[str, Any] | None,
         *,
         index: pd.Index | None = None,
@@ -413,8 +412,8 @@ class FeatureSerializer:
 
         Parameters
         ----------
-        column : ColumnValues
-            The column to format; a Series, or the column's values as list.
+        column : list or pandas.Series or numpy.ndarray
+            The column to format; a Series, or the column's values.
         feature : Mapping
             The feature attributes for the column.
         index : pandas.Index, optional
