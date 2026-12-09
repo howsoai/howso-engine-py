@@ -1379,8 +1379,13 @@ def test_format_datetime_column_fallback():
     _assert_values(result, ["not a date", None])
 
 
-def test_format_column_unavailable_locale():
+def test_format_column_unavailable_locale(monkeypatch: pytest.MonkeyPatch):
     """Test columns of a feature whose locale is not installed keep their values, with a warning."""
+    def _unavailable(*args: Any, **kwargs: Any) -> str:
+        raise locale.Error("unsupported locale setting")
+
+    # Mock locale failure for portability.
+    monkeypatch.setattr(locale, "setlocale", _unavailable)
     feature = _feature(FeatureType.DATETIME, date_time_format="%Y-%m-%d", locale="zz_ZZ")
     with pytest.warns(UserWarning, match='the required locale "zz_ZZ" does not appear to be available'):
         result = FeatureSerializer.format_column(["2020-01-02"], feature, name="a")
