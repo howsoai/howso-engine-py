@@ -258,48 +258,6 @@ def preprocess_feature_attributes(features: Mapping | None) -> dict | None:
     return feature_attributes
 
 
-def format_react_response(response: dict, single_action: bool = False):
-    """
-    Reformat the react response into a dict of action and details.
-
-    Parameters
-    ----------
-    response : dict
-        The raw react response object.
-    single_action : bool, default False
-        If response should be a single action value. (i.e. React into series)
-
-    Returns
-    -------
-    dict
-        A dict of two keys, action and details.
-    """
-    # Import locally to prevent a circular import
-    from howso.utilities import replace_doublemax_with_infinity
-    response = replace_doublemax_with_infinity(response)
-
-    action_features = response['action_features'] or list()
-    action_values = response['action_values']
-
-    # Convert to format of a list of dicts of feature->value
-    action = dict() if single_action else list()
-    if (
-        action_values is not None
-        and len(action_values) > 0
-        and len(action_features) > 0
-    ):
-        if single_action:
-            action = dict(zip(action_features, action_values))
-        else:
-            action = [dict(zip(action_features, values)) for
-                      values in action_values]
-
-    # remove action_values from details to prevent output of dupe data
-    del response['action_values']
-
-    return {'action': action, 'details': response}
-
-
 def accumulate_react_result(accumulated_result: dict[str, Any], result: Mapping[str, Any]) -> dict[str, Any]:
     """
     Accumulate the results from multiple reacts responses.
@@ -346,6 +304,52 @@ def accumulate_react_result(accumulated_result: dict[str, Any], result: Mapping[
             accumulated_result[k].extend(v)
 
     return accumulated_result
+
+
+def flatten_react_series_action_values(
+    series: list[list[list[Any]]],
+    action_features: list[str],
+    series_index: str | None = None,
+) -> tuple[list[list[Any]], list[str]]:
+    """
+    Flatten the series of a react series response into a single list of case rows.
+
+    Parameters
+    ----------
+    series : list of list of list
+        The action values of a react series response, a list of case rows for each series.
+        NOTE: This list is consumed (left empty) so that the returned rows hold the only references to the
+        case data, and when `series_index` is specified the rows are mutated in place.
+    action_features : list of str
+        The feature names corresponding to the values of each row.
+        NOTE: This list is mutated when `series_index` is set.
+    series_index : str, optional
+        When specified, the name of a column to prepend to each row, which identifies the series a
+        row belongs to in the form ``series_<n>`` (starting from 1).
+
+    Returns
+    -------
+    list of list
+        The case rows of all series, in series order.
+    list of str
+        The column names corresponding to the values of each row.
+    """
+    if series_index:
+        # Insert the series label for each row
+        action_features.insert(0, series_index)
+        for idx, rows in enumerate(series, start=1):
+            label = f"series_{idx}"
+            for row in rows:
+                row.insert(0, label)
+
+    # Take each series out of `series` as its rows are moved, so that no list of rows is held twice and
+    # the rows can be freed as soon as they are consumed. Reversed so that `list.pop` takes them in order.
+    flattened: list[list[Any]] = []
+    series.reverse()
+    while series:
+        flattened.extend(series.pop())
+
+    return flattened, action_features
 
 
 def random_handle() -> str:

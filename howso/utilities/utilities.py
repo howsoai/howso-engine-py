@@ -4,7 +4,6 @@ from collections.abc import (
     Callable,
     Collection,
     Generator,
-    Hashable,
     Iterable,
     Mapping,
     Sequence,
@@ -19,7 +18,6 @@ from concurrent.futures import (
 )
 import datetime as dt
 import inspect
-import json
 import locale as python_locale
 from math import (
     ceil,
@@ -188,7 +186,7 @@ def seconds_to_time(seconds: int | float | None, *, tzinfo: dt.tzinfo | None = N
     datetime.time or None
         The time object.
     """
-    if pd.isnull(seconds):
+    if pd.isna(seconds):
         return None
     time_value = (dt.datetime.min + dt.timedelta(seconds=seconds)).time()
     if tzinfo:
@@ -791,70 +789,6 @@ def is_null_value(value: Any) -> bool:
     return pd.api.types.is_scalar(value) and bool(pd.isna(value))
 
 
-def stringify_json(cases: list[list[Any]], features: Iterable[str], feature_attributes: Mapping) -> None:
-    """
-    Ensure that any JSON features have their cases stringified.
-
-    Null values are left as-is so that they are sent to the engine as nulls rather than as the
-    JSON string "null".
-
-    Parameters
-    ----------
-    cases : list of list of Any
-        A 2d list of case values corresponding to the provided feature names.
-    features : list of str
-        The list of feature names.
-    feature_attributes : Mapping
-        The feature attributes of the provided features.
-    """
-    for idx, feature_name in enumerate(features):
-        if feature_attributes.get(feature_name, {}).get("data_type") == "json":
-            orig_type_info = feature_attributes[feature_name].get("original_type", {})
-            # Applicable if original type is an object (Python list/dict) or string, tokenized into a list
-            if orig_type_info.get("data_type", {}) in ["container", "tokenizable_string"]:
-                coerce_set = orig_type_info.get("coercion") == "set"
-                for case_group in cases:
-                    value = case_group[idx]
-                    if is_null_value(value):
-                        case_group[idx] = None
-                        continue
-                    if coerce_set:
-                        # If an original type indicates a set, convert to list for serialization
-                        value = list(value)
-                    case_group[idx] = json.dumps(value)
-
-
-def destringify_json(cases: pd.Series, feature_attributes: Mapping) -> pd.Series:
-    """
-    Ensure that any JSON features have their cases destringified.
-
-    Null values are returned as None. A null may arrive either directly as a null value or JSON
-    encoded as the literal ``null`` (which `json.loads` decodes to None).
-
-    Parameters
-    ----------
-    cases : pd.Series
-        A Pandas Series of case values.
-    feature_attributes : Mapping
-        The feature attributes of the feature to which the provided cases belong.
-    """
-    destringified_cases = []
-    typing_info = feature_attributes.get("original_type", {}) or {}
-    for case_to_destringify in cases:
-        if is_null_value(case_to_destringify):
-            destringified_cases.append(None)
-            continue
-        if isinstance(case_to_destringify, (str, bytes, bytearray)):
-            # The JSON literal ``null`` decodes to None, which cannot be coerced any further
-            formatted_case = json.loads(case_to_destringify)
-        else:
-            formatted_case = case_to_destringify
-        if formatted_case is not None and typing_info.get("coercion") == "set":
-            formatted_case = set(formatted_case)
-        destringified_cases.append(formatted_case)
-    return pd.Series(destringified_cases)
-
-
 def tokenize_strings(
     cases: list[list[Any]], features: Iterable[str], feature_attributes: Mapping, tokenizer: TokenizerProtocol
 ) -> None:
@@ -1241,53 +1175,6 @@ def check_feature_names(features: Mapping, expected_feature_names: Collection, r
             )
 
     return ret_value
-
-
-def build_react_series_df(react_series_response: Mapping, series_index: str | None = None) -> pd.DataFrame:
-    """
-    Build a DataFrame from the response from react_series.
-
-    If series_index is set, use that
-    as a name for an additional feature that will be the series index.
-
-    Parameters
-    ----------
-    react_series_response : Mapping
-        The response dictionary from a call to react_series.
-    series_index : str
-        The name of the series index feature, which will index each series in
-        the form 'series_<idx>', e.g., series_1, series_1, ..., series_n.
-        If None, does not include the series index feature in the returned
-        DataFrame.
-
-    Returns
-    -------
-    pd.DataFrame
-        A Pandas DataFrame defined by the action features and series data in
-        the react_series response. Optionally includes a series index feature.
-    """
-    # Columns are defined by action_features
-    columns = react_series_response["details"]["action_features"]
-    # Series data from the response
-    series = react_series_response["action"]
-
-    if series_index:
-        # If series_index is specified, include it as a feature
-        columns.insert(0, series_index)
-        # >> 'row.insert(...) or row':
-        # Insert the series index into the row and append that row to
-        # the 'data' list immediately. 'insert()' returns None, so 'None or row' will resolve
-        # to 'row' which will, at that point, have the series index inserted.
-        #
-        # >> 'row for idx, sublist in enumerate(series) for row in sublist':
-        # Each item (aka 'sublist') in series is a list of data rows; evaluate every row in
-        # sublist for every sublist in series.
-        data = [row.insert(0, f"series_{idx + 1}") or row for idx, sublist in enumerate(series) for row in sublist]
-    else:
-        # Else use just the data returned by react_series
-        data = [row for sublist in series for row in sublist]
-
-    return pd.DataFrame(data, columns=columns)
 
 
 def date_format_is_iso(f: str) -> bool:

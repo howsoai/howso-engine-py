@@ -65,6 +65,8 @@ class GroupReaction(Mapping[GroupProperty, PropertyValue]):
     ----------
     data : Mapping
         The response object of react_group.
+        NOTE: Action values of this object are consumed (mutating the input object) as the case
+        frame is built, so that the full data is not held in memory twice.
     attributes : Mapping
         The feature attributes of the data.
     tokenizer : TokenizerProtocol, default None

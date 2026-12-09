@@ -259,12 +259,16 @@ class Reaction(Mapping[ReactionKey, pd.DataFrame | ReactDetails]):
 
     Parameters
     ----------
-    action : pandas.DataFrame or list or dict, default None
+    action : pandas.DataFrame or list, default None
         A DataFrame with columns representing the requested
         features of ``react`` or ``react_series`` cases.
+        NOTE: When provided a list, the values are consumed (mutating the input object)
+        as columns are built, so that the case data is not held in memory twice.
     details : MutableMapping, default None
         The details of results from ``react`` or ``react_series``
         when providing a ``details`` parameter.
+        NOTE: Certain details will be consumed (mutating the input object) as frames
+        are built, so that the data is not held in memory twice.
     feature_attributes : MutableMapping, default none
         The feature attributes of the data.
     process_details : boolean, default True
@@ -280,7 +284,7 @@ class Reaction(Mapping[ReactionKey, pd.DataFrame | ReactDetails]):
 
     def __init__(
         self,
-        action: pd.DataFrame | list[Mapping[str, Any]],
+        action: pd.DataFrame | list[list[Any]],
         details: Mapping[str, Any],
         feature_attributes: Mapping[str, Any],
         *,
@@ -387,7 +391,7 @@ class Reaction(Mapping[ReactionKey, pd.DataFrame | ReactDetails]):
         for detail_name, detail in details.items():
             # Special case: context_values
             if detail_name == "context_values":
-                context_columns = details.get("context_features")
+                context_columns = details.get("context_features", [])
                 formatted_details.update({
                     detail_name: deserialize_cases(detail, context_columns, feature_attributes, tokenizer=tokenizer)
                 })
@@ -405,7 +409,7 @@ class Reaction(Mapping[ReactionKey, pd.DataFrame | ReactDetails]):
                         if isinstance(case, Sequence):
                             for i, k in enumerate(detail.get("features") or []):
                                 deserialized_case[k] = format_column(
-                                    pd.Series(case[i], name=k), feature=feature_attributes[k], tokenizer=tokenizer)
+                                    case[i], name=k, feature=feature_attributes[k], tokenizer=tokenizer)
                         relevant_values.append(deserialized_case)
                     formatted_details.update({detail_name: relevant_values})
 
