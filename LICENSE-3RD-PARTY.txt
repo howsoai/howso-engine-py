@@ -1443,7 +1443,7 @@ LICENSE.txt
 UNKNOWN
 
 regex
-2026.12.6
+2026.12.8
 Apache-2.0 AND CNRI-Python
 Matthew Barnett
 https://github.com/mrabarnett/mrab-regex
