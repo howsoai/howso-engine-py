@@ -4399,7 +4399,7 @@ class AbstractHowsoClient(ABC):
             computation. If False, each case is sampled at most once, so the
             sample size is limited to the number of cases available for
             sampling. Robust computation always samples with replacement.
-            Defaults to True.
+            Defaults to sampling with replacement when unspecified.
         sub_model_size : int, optional
             Subset of model to use for calculations. Applicable only
             to models > 1000 cases.
