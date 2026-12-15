@@ -4071,7 +4071,7 @@ class AbstractHowsoClient(ABC):
         num_robust_residual_samples: int | None = None,
         num_samples: int | None = None,
         prediction_stats_action_feature: str | None = None,
-        sample_model_fraction: float | None = None,
+        sample_with_replacement: bool | None = None,
         sub_model_size: int | None = None,
         task_id: str | None = None,
         use_case_weights: bool | None = None,
@@ -4386,20 +4386,20 @@ class AbstractHowsoClient(ABC):
             Defaults to 1000 * (1 + log(number of features)).  Note: robust mda
             will be updated to use num_robust_influence_samples in a future release.
         num_samples : int, optional
-            Total sample size of model to use (using sampling with replacement)
-            for all non-robust computation. Defaults to 1000.
-            If specified overrides sample_model_fraction.```
+            Total sample size of model to use for all non-robust computation.
+            Defaults to 1000, or all cases if the model has 1000 or fewer cases.
         prediction_stats_action_feature : str, optional
             When calculating residuals and prediction stats, uses this target features's
             data parameters. The trainee should have been analyzed with this feature as the
             action feature first. If not provided, by default residuals and prediction
             stats uses targetless data parameters. Targetless data parameters may
             also be selected using an empty string: "".
-        sample_model_fraction : float, optional
-            A value between 0.0 - 1.0, percent of model to use in sampling
-            (using sampling without replacement). Applicable only to non-robust
-            computation. Ignored if num_samples is specified.
-            Higher values provide better accuracy at the cost of compute time.
+        sample_with_replacement : bool, optional
+            If True, cases are sampled with replacement for all non-robust
+            computation. If False, each case is sampled at most once, so the
+            sample size is limited to the number of cases available for
+            sampling. Robust computation always samples with replacement.
+            Defaults to sampling with replacement when unspecified.
         sub_model_size : int, optional
             Subset of model to use for calculations. Applicable only
             to models > 1000 cases.
@@ -4505,7 +4505,7 @@ class AbstractHowsoClient(ABC):
             "num_robust_residual_samples": num_robust_residual_samples,
             "num_samples": num_samples,
             "prediction_stats_action_feature": prediction_stats_action_feature,
-            "sample_model_fraction": sample_model_fraction,
+            "sample_with_replacement": sample_with_replacement,
             "sub_model_size": sub_model_size,
             "task_id": task_id,
             "use_case_weights": use_case_weights,
