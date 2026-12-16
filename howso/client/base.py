@@ -505,6 +505,36 @@ class AbstractHowsoClient(ABC):
         runtime = self.get_trainee_runtime(trainee_id)
         return _is_multithreaded_library_type(runtime.get("library_type"))
 
+    def resolve_persist_path(self, persist_path: Path | str) -> Path | None:
+        """
+        Resolve the local file a caller asks this client to persist a Trainee to.
+
+        A caller that is given a ``persist_path`` passes it here before saving
+        a Trainee to that file or loading one from it, and skips persistence
+        when the answer is None.
+
+        This implementation cannot persist Trainees to local files: it warns
+        that ``persist_path`` is ignored and returns None. Clients that can
+        override it.
+
+        Parameters
+        ----------
+        persist_path : Path or str
+            The requested file.
+
+        Returns
+        -------
+        Path or None
+            The file to persist to, or None when this client does not persist
+            Trainees to local files.
+        """
+        warnings.warn(
+            f"`persist_path` is ignored: `{type(self).__name__}` does not persist Trainees to local files.",
+            UnsupportedArgumentWarning,
+            stacklevel=2,
+        )
+        return None
+
     @abstractmethod
     def query_trainees(self, search_terms: str | None = None) -> list[dict]:
         """Query accessible Trainees."""

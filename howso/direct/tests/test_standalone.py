@@ -5,6 +5,7 @@ from pytest_mock import MockFixture
 
 from amalgam.api import Amalgam
 from howso.engine import Trainee
+from howso.client.base import AbstractHowsoClient
 from howso.client.exceptions import HowsoError, UnsupportedArgumentWarning
 from howso.direct import HowsoDirectClient
 from howso.direct.client import GARBAGE_COLLECTION_KEY
@@ -224,6 +225,14 @@ def test_garbage_collection_params_from_config(client: HowsoDirectClient, tmp_pa
         assert configured_client.get_garbage_collection_params()["min_gc_nodes_threshold"] == updated_threshold
     finally:
         client.set_garbage_collection_params(original_params)
+
+
+def test_resolve_persist_path(client: HowsoDirectClient, tmp_path: Path) -> None:
+    """The direct client persists to the requested file; the base implementation ignores it with a warning."""
+    persist_path = tmp_path / "trainee.caml"
+    assert client.resolve_persist_path(str(persist_path)) == persist_path
+    with pytest.warns(UnsupportedArgumentWarning, match="`persist_path` is ignored"):
+        assert AbstractHowsoClient.resolve_persist_path(client, persist_path) is None
 
 
 @pytest.mark.parametrize("method", ("create", "copy"))

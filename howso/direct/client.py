@@ -1501,6 +1501,26 @@ class HowsoDirectClient(AbstractHowsoClient):
         """
         return self._multithreaded
 
+    @override
+    def resolve_persist_path(self, persist_path: Path | str) -> Path | None:
+        """
+        Resolve the local file a caller asks this client to persist a Trainee to.
+
+        This client keeps its Trainees in this process and saves them to local
+        files, so the requested file is used as given.
+
+        Parameters
+        ----------
+        persist_path : Path or str
+            The requested file.
+
+        Returns
+        -------
+        Path
+            The requested file.
+        """
+        return Path(persist_path)
+
     def query_trainees(self, search_terms: str | None = None) -> list[dict[str, str]]:
         """
         Query accessible Trainees.
