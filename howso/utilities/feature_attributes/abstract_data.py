@@ -93,11 +93,7 @@ class InferFeatureAttributesAbstractData(InferFeatureAttributesBase):
 
     def __call__(self, **kwargs) -> SingleTableFeatureAttributes:
         """Process and return feature attributes."""
-        self._validate_rare_value_parameters(kwargs.get("preserve_rare_values"),
-                                             kwargs.get("preserve_rare_values_caps"))
-        self._validate_data_type_parameters(kwargs.get("data_type_overrides"), kwargs.get("text_features"),
-                                           kwargs.get("ordinal_feature_values"),
-                                           kwargs.get("datetime_feature_formats"), kwargs.get("types"))
+        self._validate_parameters(kwargs)
         # For Spark compute types, multiprocessing is less-performant.
         # If we're working with the SparkDataFrameData ADC, unless the user
         # specifically sets `max_workers`, we want "sharding" disabled.

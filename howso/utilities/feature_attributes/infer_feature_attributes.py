@@ -21,6 +21,7 @@ from howso.utilities.feature_attributes.protocols import (
 from howso.utilities.feature_attributes.relational import InferFeatureAttributesSQLDatastore
 from howso.utilities.feature_attributes.suggestions import FanoutFeaturesInput
 from howso.utilities.feature_attributes.time_series import IFATimeSeriesADC, IFATimeSeriesPandas
+from howso.utilities.feature_attributes.validation import check_integer_option
 
 if TYPE_CHECKING:
     from howso.client.typing import (
@@ -31,6 +32,8 @@ if TYPE_CHECKING:
         TextFeatures,
     )
 
+# Options declared here are validated before inference; see `validation.py` for where to add the
+# validation of a new option.
 class InferOptions(TypedDict, total=False):
     """Infer feature attributes options."""
 
@@ -75,6 +78,10 @@ class InferTimeSeriesOptions(InferOptions, total=False):
     time_invariant_features: Iterable[str]
     time_series_type_default: Literal["rate", "delta", "covariate"]
     time_series_types_override: dict[str, Literal["rate", "delta", "covariate"]]
+
+
+TIME_SERIES_OPTIONS: frozenset[str] = InferTimeSeriesOptions.__optional_keys__ - InferOptions.__optional_keys__
+"""The options that apply only to time series data, when ``time_feature_name`` is given."""
 
 
 @overload
@@ -167,8 +174,8 @@ def infer_feature_attributes(
         (Optional) Dict defining custom (non-ISO8601) datetime or time-only formats.
         By default, datetime features are assumed to be in ISO8601 format.  Non-English datetimes
         must have locales specified.  If locale is omitted, the default system locale is used.
-        The keys are the feature name, and the values are a tuple of date/time format and locale
-        string. Time-only feature formats are expected to adhere to the format codes used in
+        The keys are feature names, and each value is a format string or a (format, locale) pair,
+        given as a tuple or list. Time-only feature formats are expected to adhere to the format codes used in
         strftime(). A value of ``False`` declares a feature as not a date/time, so date-like
         strings are kept as strings rather than inferred as date, time or datetime features.
         ``False`` has no effect on features whose data are already date/time objects.
@@ -247,6 +254,12 @@ def infer_feature_attributes(
         to 2 will synthesize the 3rd order derivative value, and then use
         that synthed value to derive the 2nd and 1st order.
 
+    enable_suggestions : bool, default True
+        (Optional) If False, skip all automatic suggestion computation.
+        Explicitly provided configuration parameters are still applied as
+        normal. Disabling suggestions can meaningfully reduce runtime on large
+        datasets when suggestions are not needed.
+
     fanout_feature_map : dict of str or tuple of str to list of str, or list of dict, optional
         (Optional) Dict mapping "key" feature names or tuples of "key" feature names to list of "fanout" feature names.
         Fanout features are features with values fanned out across multiple cases. Key features are features
@@ -261,13 +274,14 @@ def infer_feature_attributes(
         (Optional) If true, extended nominal probabilities will be appended
         as metadata into the feature object.
 
-    include_sample: bool, default False
+    include_sample : bool, default False
         If True, include a ``sample`` field containing a sample of the data
         from each feature in the output feature attributes dictionary.
 
     infer_bounds : bool, default True
         (Optional) If True, bounds will be inferred for the features if the
-        feature column has at least one non NaN value
+        feature column has at least one non NaN value. To give specific features
+        tight bounds, name them in ``tight_bounds``.
 
     lags : list or dict, optional
         (Optional) A list containing the specific indices of the desired lag
@@ -300,25 +314,25 @@ def infer_feature_attributes(
         rows to consider when inferring feature attributes where applicable. Useful for preventing
         excessive runtimes with very large data.
 
-    max_workers: int, default None
+    max_workers : int, default None
         If unset or set to None (recommended), let the ProcessPoolExecutor
         choose the best maximum number of process pool workers to process
         columns in a multi-process fashion. In this case, if the product of the
         data's rows and columns > 25,000,000 or if the data is time series and the
         number of rows > 500,000 multiprocessing will be used.
 
-        If defined with an integer > 0, manually set the number of max workers.
-        Otherwise, the feature attributes will be calculated serially. Setting
-        this parameter to zero (0) will disable multiprocessing.
+        An integer of at least 1 sets the number of workers, and zero (0) disables
+        multiprocessing so the feature attributes are calculated serially.
 
     memory_warning_threshold : int, default 512
         (Optional) Maximum number of bytes that a feature's per-case average can compute to
-        without raising a warning about memory usage (Pandas DataFrame only).
+        without raising a warning about memory usage (Pandas DataFrame only). None disables the
+        warning.
 
     mode_bound_features : list of str, optional
         (Optional) Explicit list of feature names to use mode bounds for
-        when inferring loose bounds. If None, assumes all features. A mode
-        bound is used instead of a loose bound when the mode for the
+        when inferring loose bounds. If None, assumes all features; an empty
+        list uses mode bounds for no features. A mode bound is used instead of a loose bound when the mode for the
         feature is the same as an original bound, as it may represent an
         application-specific min/max.
 
@@ -347,7 +361,8 @@ def infer_feature_attributes(
 
     ordinal_feature_values : dict, optional
         (Optional) Dict for ordinal string features defining an ordered
-        list of string values for each feature, ordered low to high. If
+        list of string values for each feature, conventionally from low to
+        high; only the order of the values matters, not its direction. If
         specified will set 'type' to be 'ordinal' for all features in
         this map.
 
@@ -450,12 +465,6 @@ def infer_feature_attributes(
         If included, feature attributes will be generated in the form
         ``{table_name: {feature_attribute: value}}``.
 
-    enable_suggestions : bool, default True
-        (Optional) If False, skip all automatic suggestion computation.
-        Explicitly provided configuration parameters are still applied as
-        normal. Disabling suggestions can meaningfully reduce runtime on large
-        datasets when suggestions are not needed.
-
     text_features : list of str, optional
         (Optional) Names of features that hold text, such as reviews, comments or descriptions.
         Their values are split into words for training and joined back together in predictions, so
@@ -463,9 +472,10 @@ def infer_feature_attributes(
         compared character by character. Given as a list, tuple or set of names, even for a single
         feature.
 
-    tight_bounds: Iterable of str, optional
-        (Optional) Set tight min and max bounds for the features
-        specified in the Iterable.
+    tight_bounds : list of str, optional
+        (Optional) Names of the features to give tight min and max bounds, the smallest and
+        largest values in the data. Given as a list, tuple or set of names, even for a single
+        feature; to give every feature tight bounds, name every feature.
 
     time_feature_is_universal : bool, optional
         If True, the time feature will be treated as universal and future data
@@ -498,10 +508,10 @@ def infer_feature_attributes(
         one of 'rate', 'delta', or 'covariate'. Used to override ``time_series_type_default``
         for the specified features.
 
-    types: dict, optional
+    types : dict, optional
         (Optional) Dict of features and their intended type (i.e., "nominal,"
-        "ordinal," or "continuous"), or types mapped to MutableSequences of
-        feature names. Any types provided here will override the types that would
+        "ordinal," or "continuous"), or types mapped to lists of feature names.
+        Any types provided here will override the types that would
         otherwise be inferred, and will direct ``infer_feature_attributes`` to
         compute the attributes accordingly. Plain string features given as "continuous"
         are compared character by character, by edit distance; to compare text word by
@@ -522,6 +532,15 @@ def infer_feature_attributes(
         that extends ``dict``, thus providing dict-like access to feature
         attributes and useful accessor methods. The subclass variant is dependent
         on the provided data source.
+
+    Raises
+    ------
+    TypeError
+        If an option is of the wrong form, such as True or a single name where a list of feature
+        names is expected, or if a time series option is given without ``time_feature_name``.
+    ValueError
+        If an option names a feature that is not in the data, holds a value out of range, or
+        conflicts with another option.
 
     Examples
     --------
@@ -568,6 +587,12 @@ def infer_feature_attributes(
             '{"table_1" : {...}}'
 
     """
+    if not time_feature_name:
+        time_series_options = sorted(TIME_SERIES_OPTIONS.intersection(kwargs))
+        if time_series_options:
+            names = ", ".join(f"`{name}`" for name in time_series_options)
+            verb = "applies" if len(time_series_options) == 1 else "apply"
+            raise TypeError(f"{names} {verb} only to time series data; please also pass `time_feature_name`.")
     # Check if time series attributes should be calculated
     if time_feature_name:
         if isinstance(data, pd.DataFrame):
@@ -614,10 +639,16 @@ def _resolve_rare_value_thresholds(options: dict[str, Any]) -> None:
 
     Raises
     ------
+    TypeError
+        If a threshold is not an int.
     ValueError
-        If both `significance_threshold` and `preserve_rare_values_min_cases` are given, or
-        `preserve_rare_values_min_cases` is less than `preserve_rare_values_distilled_min_cases`.
+        If a threshold is less than 1, both `significance_threshold` and
+        `preserve_rare_values_min_cases` are given, or `preserve_rare_values_min_cases` is less than
+        `preserve_rare_values_distilled_min_cases`.
     """
+    for parameter in ("significance_threshold", "preserve_rare_values_min_cases",
+                      "preserve_rare_values_distilled_min_cases"):
+        check_integer_option(parameter, options)
     significance_threshold = options.pop("significance_threshold", None)
     if significance_threshold is not None:
         if options.get("preserve_rare_values_min_cases") is not None:
