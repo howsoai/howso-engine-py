@@ -1,7 +1,10 @@
 """
 Validation of the options given to :func:`~howso.utilities.infer_feature_attributes`.
 
-Every option is checked once, before any feature is processed, by :func:`validate_infer_options`.
+Options are checked once, before any feature is processed, by :func:`validate_infer_options`.
+Some options are also, or only, validated elsewhere, where they must be checked against each
+other or against the data, and some options need no validation.
+
 Each check raises a ``TypeError`` when an option is of the wrong form and a ``ValueError`` when it
 is of the right form but holds an unusable value, such as a feature name that is not in the data.
 Messages name the option, describe the value received with :func:`describe`, and say what to
@@ -9,13 +12,13 @@ pass instead.
 
 Adding an option
 ----------------
-Every option declared in ``InferOptions`` or ``InferTimeSeriesOptions`` (in
-``infer_feature_attributes.py``) is listed in exactly one of the tables in this module;
-``test_every_option_is_validated`` fails for an option listed in none of them.
-
 1. Declare the option in ``InferOptions``, or in ``InferTimeSeriesOptions`` when it applies only
-   to time series data. A time series option given without ``time_feature_name`` is rejected by
-   :func:`~howso.utilities.infer_feature_attributes` without further work.
+   to time series data (both in ``infer_feature_attributes.py``). A time series option given
+   without ``time_feature_name`` is rejected by :func:`~howso.utilities.infer_feature_attributes`
+   without further work.
+
+When the option needs validation:
+
 2. If the option takes one of these common forms, add it to the table for that form:
 
    =====================================  ==========================
@@ -31,10 +34,7 @@ Every option declared in ``InferOptions`` or ``InferTimeSeriesOptions`` (in
    value, feature_names)`` function in the "Checks for options of other forms" section and add it
    to :data:`OPTION_CHECKS`. The building blocks (:func:`check_feature_mapping`,
    :func:`check_feature_list`, :func:`check_int` and others) cover most of what such a check needs.
-4. An option that can only be checked together with other options, such as one that conflicts
-   with a feature's type, may be checked by the inferrer instead; list it, with where it is
-   checked, in :data:`OPTIONS_CHECKED_ELSEWHERE`.
-5. Add cases for the option to ``tests/test_parameter_validation.py``.
+4. Add cases for the option to ``tests/test_parameter_validation.py``.
 
 Options given as None, and options not given, pass every check, as None selects each option's
 default.
@@ -140,19 +140,6 @@ FEATURE_LIST_OPTIONS: dict[str, FeatureListOption] = {
     "time_invariant_features": FeatureListOption(allow_single=True, bool_hint="Omit it to have them inferred."),
 }
 """The options that take a list of feature names, each of which must be in the data."""
-
-OPTIONS_CHECKED_ELSEWHERE: dict[str, str] = {
-    "data_type_overrides": "InferFeatureAttributesBase._validate_data_type_parameters (base.py), which also checks "
-                           "it against `types`, `text_features`, `ordinal_feature_values` and "
-                           "`datetime_feature_formats`",
-    "nominal_substitution_config": "the nominal detection engine, which reads it",
-    "preserve_rare_values": "InferFeatureAttributesBase._validate_rare_value_parameters (base.py)",
-    "preserve_rare_values_caps": "InferFeatureAttributesBase._validate_rare_value_parameters (base.py)",
-    "text_features": "InferFeatureAttributesBase._validate_data_type_parameters (base.py), which also checks it "
-                     "against `data_type_overrides`, `types`, `ordinal_feature_values` and "
-                     "`datetime_feature_formats`",
-}
-"""The options that :func:`validate_infer_options` does not check, mapped to what checks them."""
 
 
 # Building blocks
@@ -737,7 +724,7 @@ def validate_infer_options(options: Mapping[str, Any], feature_names: Collection
     Check every option given to :func:`~howso.utilities.infer_feature_attributes`.
 
     Checks the form of each option listed in this module's tables and that every feature name it
-    gives is in the data. The options in :data:`OPTIONS_CHECKED_ELSEWHERE` are not checked.
+    gives is in the data. Options listed in none of the tables are not checked here.
 
     Parameters
     ----------

@@ -32,7 +32,7 @@ if TYPE_CHECKING:
         TextFeatures,
     )
 
-# Every option declared here is validated before inference; see `validation.py` for where to add the
+# Options declared here are validated before inference; see `validation.py` for where to add the
 # validation of a new option.
 class InferOptions(TypedDict, total=False):
     """Infer feature attributes options."""

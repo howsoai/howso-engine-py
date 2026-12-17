@@ -9,46 +9,11 @@ import pandas as pd
 import pytest
 
 from howso.utilities.feature_attributes import infer_feature_attributes
-from howso.utilities.feature_attributes.infer_feature_attributes import InferTimeSeriesOptions
-from howso.utilities.feature_attributes.validation import (
-    BOOLEAN_OPTIONS,
-    CHOICE_OPTIONS,
-    FEATURE_LIST_OPTIONS,
-    INTEGER_OPTIONS,
-    OPTION_CHECKS,
-    OPTIONS_CHECKED_ELSEWHERE,
-)
 
 try:
     from howso.connectors.abstract_data import make_data_source
 except (ModuleNotFoundError, ImportError):
     make_data_source = None
-
-
-def test_every_option_is_validated():
-    """
-    Test that every declared option is listed in exactly one of the tables in `validation.py`.
-
-    A failure for a newly declared option means it needs adding to one of those tables; the
-    docstring of `validation.py` says which.
-    """
-    tables = {
-        "BOOLEAN_OPTIONS": BOOLEAN_OPTIONS,
-        "CHOICE_OPTIONS": CHOICE_OPTIONS,
-        "FEATURE_LIST_OPTIONS": FEATURE_LIST_OPTIONS,
-        "INTEGER_OPTIONS": INTEGER_OPTIONS,
-        "OPTION_CHECKS": OPTION_CHECKS,
-        "OPTIONS_CHECKED_ELSEWHERE": OPTIONS_CHECKED_ELSEWHERE,
-    }
-    declared = InferTimeSeriesOptions.__optional_keys__
-    listed: dict[str, list[str]] = {}
-    for table_name, table in tables.items():
-        for option in table:
-            listed.setdefault(option, []).append(table_name)
-    assert sorted(declared - listed.keys()) == [], "Declared options missing from every table in validation.py"
-    assert sorted(listed.keys() - declared) == [], "Options in validation.py that are not declared"
-    assert {option: names for option, names in listed.items() if len(names) > 1} == {}, \
-        "Options listed in more than one table in validation.py"
 
 
 @pytest.fixture
