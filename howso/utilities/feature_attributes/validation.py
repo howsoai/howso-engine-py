@@ -577,6 +577,22 @@ def _check_fanout_feature_map(parameter: str, value: Any, feature_names: Collect
     check_known_features(parameter, named, feature_names)
 
 
+def _check_time_feature_name(parameter: str, value: Any, feature_names: Collection[Any]) -> None:
+    """
+    Check ``time_feature_name``: the name of the feature that holds each case's time.
+
+    Raises
+    ------
+    ValueError
+        If it is not a feature in the data. The message suggests the closest feature name, where
+        one is similar.
+    """
+    if value not in feature_names:
+        close = get_close_matches(str(value), [str(feature) for feature in feature_names], n=1)
+        hint = f" Did you mean `{close[0]}`?" if close else ""
+        raise ValueError(f"`{parameter}` is `{value}`, which is not a feature in the data.{hint}")
+
+
 def _check_time_series_types_override(parameter: str, value: Any, feature_names: Collection[Any]) -> None:
     """
     Check ``time_series_types_override``: feature names mapped to one of :data:`TIME_SERIES_TYPES`.
@@ -710,14 +726,15 @@ OPTION_CHECKS: dict[str, OptionCheck] = {
     "orders_of_derivatives": _check_derivative_orders,
     "ordinal_feature_values": _check_ordinal_feature_values,
     "rate_boundaries": _check_boundaries,
+    "time_feature_name": _check_time_feature_name,
     "time_series_types_override": _check_time_series_types_override,
     "types": _check_types,
 }
 """The options of forms not covered by the tables of common forms, mapped to their checks."""
 
 
-# Entry points
-# ------------
+# Entry point
+# -----------
 
 def validate_infer_options(options: Mapping[str, Any], feature_names: Collection[Any]) -> None:
     """
@@ -764,26 +781,3 @@ def validate_infer_options(options: Mapping[str, Any], feature_names: Collection
     for parameter, check in OPTION_CHECKS.items():
         if (value := options.get(parameter)) is not None:
             check(parameter, value, feature_names)
-
-
-def check_time_feature(time_feature_name: Any, feature_names: Collection[Any]) -> None:
-    """
-    Check that the time feature of time series data is a feature in the data.
-
-    Parameters
-    ----------
-    time_feature_name : Any
-        The ``time_feature_name`` given to :func:`~howso.utilities.infer_feature_attributes`.
-    feature_names : Collection
-        The names of the features in the data.
-
-    Raises
-    ------
-    ValueError
-        If `time_feature_name` is not in `feature_names`. The message suggests the closest feature
-        name, where one is similar.
-    """
-    if time_feature_name not in feature_names:
-        close = get_close_matches(str(time_feature_name), [str(feature) for feature in feature_names], n=1)
-        hint = f" Did you mean `{close[0]}`?" if close else ""
-        raise ValueError(f"`time_feature_name` is `{time_feature_name}`, which is not a feature in the data.{hint}")

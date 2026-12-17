@@ -25,7 +25,7 @@ from howso.utilities.feature_attributes.base import (
 from howso.utilities.feature_attributes.pandas import InferFeatureAttributesDataFrame
 from howso.utilities.feature_attributes.protocols import IFACompatibleADCProtocol
 from howso.utilities.feature_attributes.suggestions import FanoutFeaturesInput, IFASuggestionCollector
-from howso.utilities.feature_attributes.validation import check_time_feature, validate_infer_options
+from howso.utilities.feature_attributes.validation import validate_infer_options
 from howso.utilities.feature_attributes.warnings import IFAWarningCollector
 from howso.utilities.utilities import (
     date_to_epoch,
@@ -955,9 +955,7 @@ class InferFeatureAttributesTimeSeries(ABC):
 
     def __call__(self, **kwargs) -> SingleTableFeatureAttributes:
         """Process and return feature attributes."""
-        feature_names = self._get_feature_names()
-        check_time_feature(self.time_feature_name, feature_names)
-        validate_infer_options(kwargs, feature_names)
+        validate_infer_options({**kwargs, "time_feature_name": self.time_feature_name}, self._get_feature_names())
         feature_attributes = self._process(**kwargs)
         self.warnings_collector.emit_all()
         # Print the summary once, from here, now that the inner inferrer's
