@@ -21,7 +21,7 @@ from howso.utilities.feature_attributes.protocols import (
 from howso.utilities.feature_attributes.relational import InferFeatureAttributesSQLDatastore
 from howso.utilities.feature_attributes.suggestions import FanoutFeaturesInput
 from howso.utilities.feature_attributes.time_series import IFATimeSeriesADC, IFATimeSeriesPandas
-from howso.utilities.feature_attributes.validation import check_int
+from howso.utilities.feature_attributes.validation import check_integer_option
 
 if TYPE_CHECKING:
     from howso.client.typing import (
@@ -32,6 +32,8 @@ if TYPE_CHECKING:
         TextFeatures,
     )
 
+# Every option declared here is validated before inference; see `validation.py` for where to add the
+# validation of a new option.
 class InferOptions(TypedDict, total=False):
     """Infer feature attributes options."""
 
@@ -359,7 +361,8 @@ def infer_feature_attributes(
 
     ordinal_feature_values : dict, optional
         (Optional) Dict for ordinal string features defining an ordered
-        list of string values for each feature, ordered low to high. If
+        list of string values for each feature, conventionally from low to
+        high; only the order of the values matters, not its direction. If
         specified will set 'type' to be 'ordinal' for all features in
         this map.
 
@@ -507,7 +510,8 @@ def infer_feature_attributes(
 
     types : dict, optional
         (Optional) Dict of features and their intended type (i.e., "nominal,"
-        "ordinal," or "continuous"), or types mapped to lists of feature names. Any types provided here will override the types that would
+        "ordinal," or "continuous"), or types mapped to lists of feature names.
+        Any types provided here will override the types that would
         otherwise be inferred, and will direct ``infer_feature_attributes`` to
         compute the attributes accordingly. Plain string features given as "continuous"
         are compared character by character, by edit distance; to compare text word by
@@ -588,8 +592,7 @@ def infer_feature_attributes(
         if time_series_options:
             names = ", ".join(f"`{name}`" for name in time_series_options)
             verb = "applies" if len(time_series_options) == 1 else "apply"
-            raise TypeError(f"{names} {verb} only to time series data; also pass `time_feature_name`, the name of "
-                            "the feature that holds each case's time.")
+            raise TypeError(f"{names} {verb} only to time series data; please also pass `time_feature_name`.")
     # Check if time series attributes should be calculated
     if time_feature_name:
         if isinstance(data, pd.DataFrame):
@@ -643,10 +646,10 @@ def _resolve_rare_value_thresholds(options: dict[str, Any]) -> None:
         `preserve_rare_values_min_cases` are given, or `preserve_rare_values_min_cases` is less than
         `preserve_rare_values_distilled_min_cases`.
     """
+    for parameter in ("significance_threshold", "preserve_rare_values_min_cases",
+                      "preserve_rare_values_distilled_min_cases"):
+        check_integer_option(parameter, options)
     significance_threshold = options.pop("significance_threshold", None)
-    check_int("significance_threshold", significance_threshold, minimum=1, allow_none=True)
-    for parameter in ("preserve_rare_values_min_cases", "preserve_rare_values_distilled_min_cases"):
-        check_int(parameter, options.get(parameter), minimum=1, allow_none=True)
     if significance_threshold is not None:
         if options.get("preserve_rare_values_min_cases") is not None:
             raise ValueError("`significance_threshold` is deprecated and replaced by "

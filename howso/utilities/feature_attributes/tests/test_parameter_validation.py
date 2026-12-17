@@ -9,11 +9,46 @@ import pandas as pd
 import pytest
 
 from howso.utilities.feature_attributes import infer_feature_attributes
+from howso.utilities.feature_attributes.infer_feature_attributes import InferTimeSeriesOptions
+from howso.utilities.feature_attributes.validation import (
+    BOOLEAN_OPTIONS,
+    CHOICE_OPTIONS,
+    FEATURE_LIST_OPTIONS,
+    INTEGER_OPTIONS,
+    OPTION_CHECKS,
+    OPTIONS_CHECKED_ELSEWHERE,
+)
 
 try:
     from howso.connectors.abstract_data import make_data_source
 except (ModuleNotFoundError, ImportError):
     make_data_source = None
+
+
+def test_every_option_is_validated():
+    """
+    Test that every declared option is listed in exactly one of the tables in `validation.py`.
+
+    A failure for a newly declared option means it needs adding to one of those tables; the
+    docstring of `validation.py` says which.
+    """
+    tables = {
+        "BOOLEAN_OPTIONS": BOOLEAN_OPTIONS,
+        "CHOICE_OPTIONS": CHOICE_OPTIONS,
+        "FEATURE_LIST_OPTIONS": FEATURE_LIST_OPTIONS,
+        "INTEGER_OPTIONS": INTEGER_OPTIONS,
+        "OPTION_CHECKS": OPTION_CHECKS,
+        "OPTIONS_CHECKED_ELSEWHERE": OPTIONS_CHECKED_ELSEWHERE,
+    }
+    declared = InferTimeSeriesOptions.__optional_keys__
+    listed: dict[str, list[str]] = {}
+    for table_name, table in tables.items():
+        for option in table:
+            listed.setdefault(option, []).append(table_name)
+    assert sorted(declared - listed.keys()) == [], "Declared options missing from every table in validation.py"
+    assert sorted(listed.keys() - declared) == [], "Options in validation.py that are not declared"
+    assert {option: names for option, names in listed.items() if len(names) > 1} == {}, \
+        "Options listed in more than one table in validation.py"
 
 
 @pytest.fixture
@@ -71,7 +106,8 @@ def df() -> pd.DataFrame:
     ({"ordinal_feature_values": ["color"]}, TypeError, "`ordinal_feature_values` must be a dict"),
     ({"ordinal_feature_values": {"color": "rb"}}, TypeError, "The `ordinal_feature_values` entry for `color` must "
                                                              "be a list of its values"),
-    ({"ordinal_feature_values": {"color": {"red", "blue"}}}, TypeError, "ordered from lowest to highest, not a set"),
+    ({"ordinal_feature_values": {"color": {"red", "blue"}}}, TypeError,
+     "must be a list of its values, in order, not a set. A set has no order."),
     ({"ordinal_feature_values": {"size": ["s", "m"]}}, ValueError, "`ordinal_feature_values` names features"),
     # dependent_features
     ({"dependent_features": ["color"]}, TypeError, "`dependent_features` must be a dict"),
@@ -92,7 +128,7 @@ def df() -> pd.DataFrame:
     ({"fanout_feature_map": [{"key_features": ["color"], "fanout_features": ["weight"]}]}, ValueError,
      "`fanout_feature_map` names features that are not in the data: `weight`"),
     # Time series options without a time feature
-    ({"lags": [1]}, TypeError, "`lags` applies only to time series data; also pass `time_feature_name`"),
+    ({"lags": [1]}, TypeError, "`lags` applies only to time series data; please also pass `time_feature_name`."),
     ({"num_lags": 2, "time_invariant_features": ["color"]}, TypeError,
      "`num_lags`, `time_invariant_features` apply only to time series data"),
 ])

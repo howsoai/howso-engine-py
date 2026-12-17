@@ -25,7 +25,7 @@ from howso.utilities.feature_attributes.base import (
 from howso.utilities.feature_attributes.pandas import InferFeatureAttributesDataFrame
 from howso.utilities.feature_attributes.protocols import IFACompatibleADCProtocol
 from howso.utilities.feature_attributes.suggestions import FanoutFeaturesInput, IFASuggestionCollector
-from howso.utilities.feature_attributes.validation import validate_infer_options, validate_time_series_options
+from howso.utilities.feature_attributes.validation import check_time_feature, validate_infer_options
 from howso.utilities.feature_attributes.warnings import IFAWarningCollector
 from howso.utilities.utilities import (
     date_to_epoch,
@@ -612,7 +612,8 @@ class InferFeatureAttributesTimeSeries(ABC):
 
         ordinal_feature_values : dict, default None
             (optional) Dict for ordinal string features defining an ordered
-            list of string values for each feature, ordered low to high. If
+            list of string values for each feature, conventionally from low to
+            high; only the order of the values matters, not its direction. If
             specified will set 'type' to be 'ordinal' for all features in
             this map.
 
@@ -742,7 +743,8 @@ class InferFeatureAttributesTimeSeries(ABC):
 
         types : dict, default None
             (Optional) Dict of features and their intended type (i.e., "nominal,"
-            "ordinal," or "continuous"), or types mapped to lists of feature names. Any types provided here will override the types that would
+            "ordinal," or "continuous"), or types mapped to lists of feature names.
+            Any types provided here will override the types that would
             otherwise be inferred, and will direct ``infer_feature_attributes`` to
             compute the attributes accordingly.
 
@@ -954,8 +956,8 @@ class InferFeatureAttributesTimeSeries(ABC):
     def __call__(self, **kwargs) -> SingleTableFeatureAttributes:
         """Process and return feature attributes."""
         feature_names = self._get_feature_names()
+        check_time_feature(self.time_feature_name, feature_names)
         validate_infer_options(kwargs, feature_names)
-        validate_time_series_options(kwargs, feature_names, self.time_feature_name)
         feature_attributes = self._process(**kwargs)
         self.warnings_collector.emit_all()
         # Print the summary once, from here, now that the inner inferrer's
