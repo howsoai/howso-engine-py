@@ -25,6 +25,7 @@ from howso.utilities.feature_attributes.base import (
 from howso.utilities.feature_attributes.pandas import InferFeatureAttributesDataFrame
 from howso.utilities.feature_attributes.protocols import IFACompatibleADCProtocol
 from howso.utilities.feature_attributes.suggestions import FanoutFeaturesInput, IFASuggestionCollector
+from howso.utilities.feature_attributes.validation import validate_infer_options, validate_time_series_options
 from howso.utilities.feature_attributes.warnings import IFAWarningCollector
 from howso.utilities.utilities import (
     date_to_epoch,
@@ -438,8 +439,8 @@ class InferFeatureAttributesTimeSeries(ABC):
             an optional locale for features with datetimes.  By default datetime
             features are assumed to be in ISO8601 format.  Non-English datetimes
             must have locales specified.  If locale is omitted, the default
-            system locale is used. The keys are the feature name, and the values
-            are a tuple of date time format and locale string. A value of ``False``
+            system locale is used. The keys are feature names, and each value is a
+            format string or a (format, locale) pair, given as a tuple or list. A value of ``False``
             declares a feature as not a date/time, so date-like strings are kept as
             strings; the time feature cannot be declared this way:
 
@@ -530,7 +531,7 @@ class InferFeatureAttributesTimeSeries(ABC):
             (Optional) If true, extended nominal probabilities will be appended
             as metadata into the feature object.
 
-        include_sample: bool, default False
+        include_sample : bool, default False
             If True, include a ``sample`` field containing a sample of the data
             from each feature in the output feature attributes dictionary.
 
@@ -564,20 +565,20 @@ class InferFeatureAttributesTimeSeries(ABC):
             .. note ::
                 See also: `preserve_rare_values`.
 
-        max_workers: int, default None
+        max_workers : int, default None
             If unset or set to None (recommended), let the ProcessPoolExecutor
             choose the best maximum number of process pool workers to process
             columns in a multi-process fashion. In this case, if the product of the
             data's rows and columns > 25,000,000 or if the data is time series and the
             number of rows > 500,000 multiprocessing will be used.
 
-            If defined with an integer > 0, manually set the number of max workers.
-            Otherwise, the feature attributes will be calculated serially. Setting
-            this parameter to zero (0) will disable multiprocessing.
+            An integer of at least 1 sets the number of workers, and zero (0) disables
+            multiprocessing so the feature attributes are calculated serially.
 
         memory_warning_threshold : int, default 512
             (Optional) Maximum number of bytes that a feature's per-case average can compute to
-            without raising a warning about memory usage (Pandas DataFrame only).
+            without raising a warning about memory usage (Pandas DataFrame only). None
+            disables the warning.
 
         mode_bound_features : list of str, default None
             (Optional) Explicit list of feature names to use mode bounds for
@@ -706,12 +707,14 @@ class InferFeatureAttributesTimeSeries(ABC):
             (Optional) Names of features that hold text that can be tokenized. See
             ``infer_feature_attributes`` for details.
 
-        tight_bounds: Iterable of str, default None
-            (Optional) Set tight min and max bounds for the features
-            specified in the Iterable.
+        tight_bounds : list of str, default None
+            (Optional) Names of the features to give tight min and max bounds, the smallest and
+            largest values in the data. Given as a list, tuple or set of names, even for a single
+            feature; to give every feature tight bounds, name every feature.
 
         time_invariant_features : list of str, default None
-            (Optional) Names of time-invariant features.
+            (Optional) Names of time-invariant features. If none are provided, they will be
+            inferred automatically.
 
         time_feature_is_universal : bool, optional
             If True, the time feature will be treated as universal and future data
@@ -723,22 +726,23 @@ class InferFeatureAttributesTimeSeries(ABC):
 
         time_series_type_default : str, default 'rate'
             (Optional) Type specifying how time series is generated.
-            One of 'rate' or 'delta', default is 'rate'. If 'rate',
+            One of 'rate', 'delta', or 'covariate'. Default is 'rate'. If 'rate',
             it uses the difference of the current value from its
             previous value divided by the change in time since the
             previous value. When 'delta' is specified, just uses
             the difference of the current value from its previous value
-            regardless of the elapsed time.
+            regardless of the elapsed time. When 'covariate' is specified,
+            feature values are predicted via interpolation at each timestep
+            rather than being derived using a delta or rate.
 
         time_series_types_override : dict, default None
             (Optional) Dict of features and their corresponding time series type,
-            one of 'rate' or 'delta', used to override time_series_type_default
+            one of 'rate', 'delta', or 'covariate', used to override time_series_type_default
             for the specified features.
 
-        types: dict, default None
+        types : dict, default None
             (Optional) Dict of features and their intended type (i.e., "nominal,"
-            "ordinal," or "continuous"), or types mapped to MutableSequences of
-            feature names. Any types provided here will override the types that would
+            "ordinal," or "continuous"), or types mapped to lists of feature names. Any types provided here will override the types that would
             otherwise be inferred, and will direct ``infer_feature_attributes`` to
             compute the attributes accordingly.
 
@@ -756,20 +760,6 @@ class InferFeatureAttributesTimeSeries(ABC):
             A subclass of FeatureAttributesBase that extends `dict`, thus providing
             dict-like access to feature attributes and useful helper methods.
         """
-        # `lags` and `num_lags` are easy to confuse, and each silently do nothing when handed the
-        # other's type, so reject unsupported types up front and point at the other parameter.
-        if lags is not None and not isinstance(lags, (list, dict)):
-            hint = " Did you mean `num_lags`?" if isinstance(lags, int) and not isinstance(lags, bool) else ""
-            raise TypeError(
-                f"`lags` must be a list or dict, but a value of type {type(lags).__name__} was provided.{hint}"
-            )
-        if num_lags is not None and not isinstance(num_lags, (int, dict)):
-            hint = " Did you mean `lags`?" if isinstance(num_lags, list) else ""
-            raise TypeError(
-                f"`num_lags` must be an int or dict, but a value of type "
-                f"{type(num_lags).__name__} was provided.{hint}"
-            )
-
         if isinstance(self.data, IFACompatibleADCProtocol):
             infer = InferFeatureAttributesAbstractData(self.data)
         elif isinstance(self.data, pd.DataFrame):
@@ -884,7 +874,7 @@ class InferFeatureAttributesTimeSeries(ABC):
                     }
 
         if num_lags is not None:
-            if isinstance(num_lags, int):
+            if not isinstance(num_lags, dict):
                 for f_name, _ in features.items():
                     if f_name != self.time_feature_name and "time_series" in features[f_name]:
                         features[f_name]["time_series"]["num_lags"] = int(num_lags)
@@ -904,10 +894,8 @@ class InferFeatureAttributesTimeSeries(ABC):
                     # If lag_list is specified, lags is not used
                     if "num_lags" in features[f_name]["time_series"]:
                         del features[f_name]["time_series"]["num_lags"]
-                    if isinstance(f_lags, int):
+                    if not isinstance(f_lags, list):
                         f_lags = [f_lags]
-                    elif not isinstance(f_lags, list):
-                        raise TypeError(f"Unsupported type for {f_name} lags value (must be list)")
                     features[f_name]["time_series"]["lags"] = f_lags
 
         if self.time_feature_name in features:
@@ -965,6 +953,9 @@ class InferFeatureAttributesTimeSeries(ABC):
 
     def __call__(self, **kwargs) -> SingleTableFeatureAttributes:
         """Process and return feature attributes."""
+        feature_names = self._get_feature_names()
+        validate_infer_options(kwargs, feature_names)
+        validate_time_series_options(kwargs, feature_names, self.time_feature_name)
         feature_attributes = self._process(**kwargs)
         self.warnings_collector.emit_all()
         # Print the summary once, from here, now that the inner inferrer's
@@ -977,6 +968,10 @@ class InferFeatureAttributesTimeSeries(ABC):
             unsupported=self.unsupported,
             suggestions_collector=self.suggestions_collector,
         )
+
+    @abstractmethod
+    def _get_feature_names(self) -> list[str]:
+        """Get the names of the features in the data."""
 
     @abstractmethod
     def _is_null_column(self, feature_name: str) -> bool:
@@ -1025,6 +1020,10 @@ class IFATimeSeriesPandas(InferFeatureAttributesTimeSeries):
     def _cast_column(self, feature_name: str, new_type: t.Any):
         """Convert the column of the provided ``feature_name`` to a different dtype."""
         self.data[self.time_feature_name] = self.data[self.time_feature_name].astype(new_type)
+
+    def _get_feature_names(self) -> list[str]:
+        """Get the names of the features in the data."""
+        return self.data.columns.tolist()
 
     def _is_null_column(self, feature_name: str) -> bool:
         """Determine whether the provided column is all null values."""
@@ -1495,6 +1494,10 @@ class IFATimeSeriesADC(InferFeatureAttributesTimeSeries):
     def _cast_column(self, feature_name: str, new_type: t.Any):
         """Convert the column of the provided ``feature_name`` to a different dtype."""
         raise ValueError("Invalid time feature data type: must be numeric or datetime.")
+
+    def _get_feature_names(self) -> list[str]:
+        """Get the names of the features in the data."""
+        return list(self.data.headers)
 
     def _is_null_column(self, feature_name: str) -> bool:
         """Determine whether the provided column is all null values."""

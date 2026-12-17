@@ -633,14 +633,14 @@ def test_copy():
 
 
 @pytest.mark.parametrize("tight_bounds", [
-    (["DATE", "TURNOVER", "%DELIVERABLE"]),
-    (["DATE", "%DELIVERABLE"]),
+    (["DATE", "TURNOVER", "%DELIVERBLE"]),
+    (["DATE", "%DELIVERBLE"]),
     (["DATE", "TURNOVER"]),
-    (["%DELIVERABLE", "TURNOVER"]),
+    (["%DELIVERBLE", "TURNOVER"]),
     (["DATE"]),
     (["TURNOVER"]),
-    (["%DELIVERABLE"]),
-    ([""])
+    (["%DELIVERBLE"]),
+    ([])
 ])
 def test_tight_bounds(tight_bounds):
     """Test the tight_bounds argument with a features list."""

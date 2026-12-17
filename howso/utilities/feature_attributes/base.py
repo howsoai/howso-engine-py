@@ -31,6 +31,7 @@ from howso.utilities.feature_attributes.suggestions import (
     PRVSuggestion,
     RareValuePreservationLimit,
 )
+from howso.utilities.feature_attributes.validation import check_known_features, validate_infer_options
 from howso.utilities.feature_attributes.warnings import IFAWarningCollector, IFAWarningEmitterType
 from howso.utilities.features import FeatureType
 from howso.utilities.utilities import (
@@ -1288,6 +1289,33 @@ class InferFeatureAttributesBase(ABC):
         if self._summarize and self.suggestions_collector.suggestions:
             self.suggestions_collector.print_summary()
 
+    def _validate_parameters(self, options: Mapping[str, Any]) -> None:
+        """
+        Check the options given to :func:`infer_feature_attributes` against each other and the data.
+
+        Called once, before features are processed in separate processes, so an error is raised once
+        and a feature missing from a process's share of the columns is never mistaken for a typo.
+
+        Parameters
+        ----------
+        options : Mapping of str to Any
+            The keyword arguments given to :func:`infer_feature_attributes`.
+
+        Raises
+        ------
+        TypeError
+            If an option is of the wrong form.
+        ValueError
+            If an option holds a value out of range, names a feature that is not in the data, or
+            conflicts with another option.
+        """
+        validate_infer_options(options, self._get_feature_names())
+        self._validate_rare_value_parameters(options.get("preserve_rare_values"),
+                                             options.get("preserve_rare_values_caps"))
+        self._validate_data_type_parameters(options.get("data_type_overrides"), options.get("text_features"),
+                                           options.get("ordinal_feature_values"),
+                                           options.get("datetime_feature_formats"), options.get("types"))
+
     def _validate_rare_value_parameters(
         self,
         preserve_rare_values: PreserveRareValues | None,
@@ -1316,10 +1344,7 @@ class InferFeatureAttributesBase(ABC):
             "preserve_rare_values": rare_value_features,
         }
         for parameter, features in named_features.items():
-            unknown = [feature for feature in features if feature not in feature_names]
-            if unknown:
-                names = ", ".join(f"`{feature}`" for feature in unknown)
-                raise ValueError(f"`{parameter}` names features that are not in the data: {names}.")
+            check_known_features(parameter, features, feature_names)
 
     def _validate_data_type_parameters(  # noqa: PLR0912
         self,
@@ -1355,10 +1380,7 @@ class InferFeatureAttributesBase(ABC):
                 preset_types.update(dict.fromkeys(value, key))
         feature_names = self._get_feature_names()
         for parameter, features in (("data_type_overrides", descriptors), ("text_features", text_feature_names)):
-            unknown = [feature for feature in features if feature not in feature_names]
-            if unknown:
-                names = ", ".join(f"`{feature}`" for feature in unknown)
-                raise ValueError(f"`{parameter}` names features that are not in the data: {names}.")
+            check_known_features(parameter, features, feature_names)
         both = [feature for feature in text_feature_names if feature in descriptors]
         if both:
             names = ", ".join(f"`{feature}`" for feature in both)
@@ -1465,9 +1487,9 @@ class InferFeatureAttributesBase(ABC):
         preset_types = {}
         # Check the `types` argument
         if types:
-            # Can be either str -> str or str -> Iterable[str]
+            # Can be either str -> str or str -> Collection[str]
             for k, v in types.items():
-                if isinstance(v, MutableSequence):
+                if not isinstance(v, str):
                     for feat_name in v:
                         # The feature might not be present if this is executed under multiprocessing
                         if feat_name in self.data.columns:
@@ -1541,7 +1563,7 @@ class InferFeatureAttributesBase(ABC):
                 # If a datetime format is defined, first ensure values can be parsed with it
                 test_value = self._get_random_value(feature_name, no_nulls=True)
                 if test_value is not None and not is_valid_datetime_format(
-                    test_value, user_dt_format[0] if isinstance(user_dt_format, tuple) else user_dt_format
+                    test_value, user_dt_format if isinstance(user_dt_format, str) else user_dt_format[0]
                 ):
                     raise ValueError(
                         f'The date time format "{user_dt_format}" does not match the data of feature '
@@ -1666,7 +1688,7 @@ class InferFeatureAttributesBase(ABC):
             # First determine if there are any dependent features in the partial features dict
             # Set dependent features: `dependent_features` + partial features dict, if provided
             if feature_name in dependent_features:
-                self.attributes[feature_name]["dependent_features"] = dependent_features[feature_name]
+                self.attributes[feature_name]["dependent_features"] = list(dependent_features[feature_name])
 
             # Set default time if provided
             if self.default_time_zone is not None:
@@ -1727,7 +1749,7 @@ class InferFeatureAttributesBase(ABC):
         self._check_dependent_features_uniqueness()
 
         # Check if there are any features that consume an unusually large amount of memory
-        if isinstance(self.data, pd.DataFrame):
+        if isinstance(self.data, pd.DataFrame) and memory_warning_threshold is not None:
             self._check_feature_memory_use(max_size=memory_warning_threshold)
 
         # If requested, infer extended nominals.
