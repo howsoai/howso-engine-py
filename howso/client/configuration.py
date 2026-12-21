@@ -17,7 +17,7 @@ class CaseInsensitiveDict(MutableMapping[str, Any]):
     """
     A mapping with case-insensitive string keys that remembers the case of the last key set.
 
-    Adapted from ``requests.structures.CaseInsensitiveDict``.
+    Adapted from ``requests.structures.CaseInsensitiveDict`` (https://github.com/psf/requests)
     """
 
     def __init__(self, data: Mapping[str, Any] | Iterable[tuple[str, Any]] | None = None, **kwargs: Any) -> None:
