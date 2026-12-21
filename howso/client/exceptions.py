@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from collections.abc import Generator, Mapping
-from typing import Any, NotRequired, Self, TypedDict, Union
+from typing import Any, NotRequired, Self, TYPE_CHECKING, TypedDict, Union
 
-from requests import JSONDecodeError as RequestsJSONDecodeError, Response
 from typing_extensions import TypeAliasType  # Can import from `typing` from Python 3.12.
+
+if TYPE_CHECKING:
+    from requests import Response
 
 
 class ValidationErrorDetail(TypedDict):
@@ -186,7 +188,7 @@ class HowsoApiError(HowsoError):
             code = data.get("code")
             url = data.get("type")
             errors = data.get("errors")
-        except (RequestsJSONDecodeError, TypeError, AttributeError):
+        except (ValueError, TypeError, AttributeError):
             message = default_msg
             code = None
             url = None
