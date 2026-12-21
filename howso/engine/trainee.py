@@ -900,11 +900,15 @@ class Trainee(BaseTrainee):
         abs_threshold_map: AblationThresholdMap | None = None,
         auto_ablation_influence_weight_entropy_threshold: float = 0.15,
         auto_ablation_weight_feature: str = ".case_weight",
+        auto_hierarchy_enabled: bool = False,
+        auto_hierarchy_max_breadth: int = 10,
+        auto_hierarchy_max_depth: int = 5,
         batch_size: int = 2_000,
         conviction_lower_threshold: float | None = None,
         conviction_upper_threshold: float | None = None,
         delta_threshold_map: AblationThresholdMap | None = None,
         exact_prediction_features: Collection[str] | None = None,
+        hierarchy_clustering_ratio: float = 0.05,
         influence_weight_entropy_sample_size: int = 2_000,
         max_num_cases: int = 200_000,
         min_case_weight: float = 0.05,
@@ -944,6 +948,16 @@ class Trainee(BaseTrainee):
             The influence weight entropy quantile that a case must be beneath in order to be trained.
         auto_ablation_weight_feature : str, default ".case_weight"
             The weight feature that should be accumulated to when cases are ablated.
+        auto_hierarchy_enabled : bool, default False
+            When True, the Trainee automatically builds an internal hierarchy of subtrainees
+            by clustering its cases.
+        auto_hierarchy_max_breadth : int, default 10
+            The maximum breadth of the automatic hierarchy, specifying the number of subtrainees
+            allowed. Must be at least 2. Applicable when ``auto_hierarchy_enabled`` is True.
+        auto_hierarchy_max_depth : int, default 5
+            The maximum depth of the automatic hierarchy, specifying the number of levels of
+            subtrainees allowed. Must be at least 1. Applicable when ``auto_hierarchy_enabled``
+            is True.
         batch_size: number, default 2,000
             Number of cases in a batch to consider for ablation prior to training and
             to recompute influence weight entropy.
@@ -959,6 +973,10 @@ class Trainee(BaseTrainee):
             (otherwise).
         exact_prediction_features : Collection of str, optional
             For each of the features specified, will ablate a case if the prediction matches exactly.
+        hierarchy_clustering_ratio : float, default 0.05
+            The ratio of the smallest mass (number) of cases to the total number of cases that can
+            be considered an individual cluster when clustering for the automatic hierarchy. Must
+            be greater than 0. Applicable when ``auto_hierarchy_enabled`` is True.
         max_num_cases: int, default 200,000
             The threshold of the maximum number of cases at which the model should auto-reduce
         min_case_weight : float, default 0.05
@@ -989,6 +1007,8 @@ class Trainee(BaseTrainee):
             to stop when any of the measure values for any of the features for which a threshold
             is defined go above the threshold (in the case of rmse and mae) or below the threshold
             (otherwise).
+        **kwargs : dict, optional
+            Additional auto-ablation parameters passed through to the client.
         """
         if isinstance(self.client, AbstractHowsoClient):
             self.client.set_auto_ablation_params(
@@ -998,11 +1018,15 @@ class Trainee(BaseTrainee):
                 abs_threshold_map=abs_threshold_map,
                 auto_ablation_influence_weight_entropy_threshold=auto_ablation_influence_weight_entropy_threshold,
                 auto_ablation_weight_feature=auto_ablation_weight_feature,
+                auto_hierarchy_enabled=auto_hierarchy_enabled,
+                auto_hierarchy_max_breadth=auto_hierarchy_max_breadth,
+                auto_hierarchy_max_depth=auto_hierarchy_max_depth,
                 batch_size=batch_size,
                 conviction_lower_threshold=conviction_lower_threshold,
                 conviction_upper_threshold=conviction_upper_threshold,
                 delta_threshold_map=delta_threshold_map,
                 exact_prediction_features=exact_prediction_features,
+                hierarchy_clustering_ratio=hierarchy_clustering_ratio,
                 influence_weight_entropy_sample_size=influence_weight_entropy_sample_size,
                 max_num_cases=max_num_cases,
                 min_case_weight=min_case_weight,
@@ -1013,6 +1037,7 @@ class Trainee(BaseTrainee):
                 relative_prediction_threshold_map=relative_prediction_threshold_map,
                 residual_prediction_features=residual_prediction_features,
                 tolerance_prediction_threshold_map=tolerance_prediction_threshold_map,
+                **kwargs,
             )
         else:
             raise AssertionError("Client must have the 'set_auto_ablation_params' method.")
