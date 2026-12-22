@@ -1,4 +1,9 @@
-from typing import Any, cast, Protocol, runtime_checkable
+from __future__ import annotations
+
+from typing import Any, cast, Protocol, runtime_checkable, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from sacremoses import MosesDetokenizer, MosesTokenizer
 
 
 @runtime_checkable
@@ -19,11 +24,9 @@ class HowsoTokenizer:
 
     def __init__(self, lang: str = "en") -> None:
         """Initialize the tokenizer."""
-        from sacremoses import MosesDetokenizer, MosesTokenizer  # noqa: PLC0415 only import when required
-
         self.lang = lang
-        self._mt = MosesTokenizer(lang=self.lang)
-        self._md = MosesDetokenizer(lang=self.lang)
+        self._mt: MosesTokenizer | None = None
+        self._md: MosesDetokenizer | None = None
 
     def tokenize(self, text: str, **kwargs: Any) -> list[str]:
         """
@@ -39,6 +42,9 @@ class HowsoTokenizer:
         list of str
             The tokenized string.
         """
+        if self._mt is None:
+            from sacremoses import MosesTokenizer  # noqa: PLC0415 only import when required
+            self._mt = MosesTokenizer(lang=self.lang)
         return cast(list[str], self._mt.tokenize(text))
 
     def detokenize(self, tokens: list[str], **kwargs: Any) -> str:
@@ -55,4 +61,7 @@ class HowsoTokenizer:
         str
             The recombobulated string.
         """
+        if self._md is None:
+            from sacremoses import MosesDetokenizer  # noqa: PLC0415 only import when required
+            self._md = MosesDetokenizer(lang=self.lang)
         return self._md.detokenize(tokens)

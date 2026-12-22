@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping, MutableMapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any, cast, Generic
 
@@ -9,59 +9,9 @@ import yaml
 
 from howso.client.exceptions import HowsoConfigurationError
 from howso.client.feature_flags import FeatureFlags
+from howso.utilities.internals import CaseInsensitiveDict
 
 CO = TypeVar("CO", bound="ClientOptions")
-
-
-class CaseInsensitiveDict(MutableMapping[str, Any]):
-    """
-    A mapping with case-insensitive string keys that remembers the case of the last key set.
-
-    Adapted from ``requests.structures.CaseInsensitiveDict`` (https://github.com/psf/requests)
-    """
-
-    def __init__(self, data: Mapping[str, Any] | Iterable[tuple[str, Any]] | None = None, **kwargs: Any) -> None:
-        # Maps the lowercased key to a tuple of the key as it was set and its value.
-        self._store: dict[str, tuple[str, Any]] = {}
-        self.update({} if data is None else data, **kwargs)
-
-    def __setitem__(self, key: str, value: Any) -> None:
-        """Set a value, remembering the case of the key."""
-        self._store[key.lower()] = (key, value)
-
-    def __getitem__(self, key: str) -> Any:
-        """Get a value by key, ignoring case."""
-        return self._store[key.lower()][1]
-
-    def __delitem__(self, key: str) -> None:
-        """Delete a key, ignoring case."""
-        del self._store[key.lower()]
-
-    def __iter__(self) -> Iterator[str]:
-        """Iterate the keys in the case they were set."""
-        return (cased_key for cased_key, _ in self._store.values())
-
-    def __len__(self) -> int:
-        """Return the number of keys."""
-        return len(self._store)
-
-    def lower_items(self) -> Iterator[tuple[str, Any]]:
-        """Iterate the items, with each key lowercased."""
-        return ((lower_key, pair[1]) for lower_key, pair in self._store.items())
-
-    def __eq__(self, other: object) -> bool:
-        """Compare to another mapping, ignoring key case."""
-        if not isinstance(other, Mapping):
-            return NotImplemented
-        return dict(self.lower_items()) == dict(CaseInsensitiveDict(other).lower_items())
-
-    def copy(self) -> CaseInsensitiveDict:
-        """Return a shallow copy."""
-        return CaseInsensitiveDict(self._store.values())
-
-    def __repr__(self) -> str:
-        """Return the representation of the equivalent dict."""
-        return str(dict(self.items()))
 
 
 class BaseOptions:
