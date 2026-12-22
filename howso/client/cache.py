@@ -2,18 +2,17 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterator
 import threading
-import typing as t
+from typing import NotRequired, overload, TYPE_CHECKING, TypedDict, TypeVar
 
-from semantic_version import Version
-from typing_extensions import NotRequired
+if TYPE_CHECKING:
+    from semantic_version import Version
 
-if t.TYPE_CHECKING:
     from howso.client.schemas import Trainee
 
-_T = t.TypeVar("_T")
+_T = TypeVar("_T")
 
 
-class TraineeCacheItem(t.TypedDict):
+class TraineeCacheItem(TypedDict):
     """Type definition for trainee cache items."""
 
     trainee: Trainee
@@ -92,10 +91,10 @@ class TraineeCache(Collection):
                     raise
                 return default
 
-    @t.overload
+    @overload
     def get_item(self, trainee_id: str) -> TraineeCacheItem: ...
 
-    @t.overload
+    @overload
     def get_item(self, trainee_id: str, default: _T) -> TraineeCacheItem | _T: ...
 
     def get_item(self, trainee_id: str, default: object = __marker) -> TraineeCacheItem | object:

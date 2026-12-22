@@ -20,11 +20,8 @@ import uuid
 import warnings
 
 from amalgam.api import Amalgam
-import certifi
 from packaging.version import parse as parse_version
 from typing_extensions import override
-import urllib3
-from urllib3.util import Retry, Timeout
 
 from howso import utilities as util
 from howso.client import get_configuration_path
@@ -302,6 +299,11 @@ class HowsoDirectClient(AbstractHowsoClient):
 
     def check_version(self) -> str | None:
         """Check if there is a more recent version."""
+        # Only import the HTTP stack when a version check is actually made.
+        import certifi  # noqa: PLC0415
+        import urllib3  # noqa: PLC0415
+        from urllib3.util import Retry, Timeout  # noqa: PLC0415
+
         http = urllib3.PoolManager(cert_reqs="CERT_REQUIRED",
                                    ca_certs=certifi.where(),
                                    retries=Retry(total=1),
@@ -777,6 +779,7 @@ class HowsoDirectClient(AbstractHowsoClient):
             else:
                 json_payload = json.dumps({"payload": payload, "method": label, "path": list(path)})
                 result = self.amlg.execute_entity_json(trainee_id, "execute_on_subtrainee", json_payload)
+            del json_payload
         except ValueError as err:
             raise HowsoError("Invalid payload - please check for infinity or NaN values") from err
         return self._deserialize(label, result)
@@ -808,10 +811,13 @@ class HowsoDirectClient(AbstractHowsoClient):
         payload = self.sanitize_for_json(payload, exclude_null=True)
         try:
             json_payload = json.dumps(payload)
+            request_size = len(json_payload)
             result = self.amlg.execute_entity_json(trainee_id, label, json_payload)
+            response_size = len(result)
+            del json_payload
         except ValueError as err:
             raise HowsoError("Invalid payload - please check for infinity or NaN values") from err
-        return self._deserialize(label, result), len(json_payload), len(result)
+        return self._deserialize(label, result), request_size, response_size
 
     def is_tracing_enabled(self, trainee_id: str) -> bool:  # noqa: ARG002
         """
