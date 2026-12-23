@@ -344,7 +344,7 @@ class TestEngine:
         """Test `reduce_data`."""
         pre_reduction_cases = trainee.get_cases()
 
-        trainee.set_auto_ablation_params(min_num_cases=50)
+        trainee.set_distillation_params(min_num_cases=50)
         trainee.reduce_data(reduce_max_cases=50)
 
         post_reduction_cases = trainee.get_cases(features=[".case_weight"])
@@ -354,18 +354,17 @@ class TestEngine:
 
         assert any(post_reduction_cases[".case_weight"] != 0)
 
-    def test_auto_hierarchy_params(self, trainee):
-        """Test that the auto-hierarchy parameters round-trip through the auto-ablation params."""
+    def test_hierarchy_params(self, trainee):
+        """Test that the hierarchy parameters round-trip through `set_hierarchy_params`."""
         hierarchy_params = {
             "auto_hierarchy_enabled": True,
-            "auto_hierarchy_max_breadth": 4,
-            "auto_hierarchy_max_depth": 3,
-            "hierarchy_clustering_ratio": 0.1,
+            "max_breadth": 4,
+            "max_depth": 3,
+            "min_cluster_cases": 50,
+            "min_cluster_mass_ratio": 0.1,
         }
-        trainee.set_auto_ablation_params(**hierarchy_params)
-        params = trainee.get_auto_ablation_params()
-        for name, value in hierarchy_params.items():
-            assert params[name] == value
+        trainee.set_hierarchy_params(**hierarchy_params)
+        assert trainee.get_hierarchy_params() == hierarchy_params
 
     def test_react_aggregate(self, data: DataFrame, trainee: Trainee):
         """Test react aggregate response."""
