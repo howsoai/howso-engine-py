@@ -5244,24 +5244,24 @@ class AbstractHowsoClient(ABC):
             params["new_feature_attributes"] = internals.preprocess_feature_attributes(new_feature_attributes)
         return self.execute(trainee_id, "get_rebuild_recommendation", params)
 
-    def get_auto_ablation_params(self, trainee_id: str) -> dict[str, Any]:
+    def get_distillation_params(self, trainee_id: str) -> dict[str, Any]:
         """
-        Get Trainee parameters for auto-ablation set by :meth:`set_auto_ablation_params`.
+        Get the data distillation parameters set by :meth:`set_distillation_params`.
 
         Parameters
         ----------
         trainee_id : str
-            The ID of the Trainee to get auto ablation parameters for.
+            The ID of the Trainee to get data distillation parameters for.
 
         Returns
         -------
         dict
-            The auto-ablation parameters.
+            The data distillation parameters.
         """
         trainee_id = self._resolve_trainee(trainee_id).id
-        return self.execute(trainee_id, "get_auto_ablation_params", {})
+        return self.execute(trainee_id, "get_distillation_params", {})
 
-    def set_auto_ablation_params(
+    def set_distillation_params(
         self,
         trainee_id: str,
         auto_ablation_enabled: bool = False,
@@ -5288,11 +5288,11 @@ class AbstractHowsoClient(ABC):
         **kwargs
     ):
         """
-        Set trainee parameters for auto-ablation.
+        Set the data distillation parameters, which control auto-ablation and data reduction.
 
         .. note::
-            All ablation endpoints, including :meth:`set_auto_ablation_params` are experimental and may
-            have their API changed without deprecation.
+            All data distillation endpoints, including :meth:`set_distillation_params`, are experimental
+            and may have their API changed without deprecation.
 
         .. seealso::
             The param ``auto_ablation_weight_feature`` that is
@@ -5301,7 +5301,7 @@ class AbstractHowsoClient(ABC):
         Parameters
         ----------
         trainee_id : str
-            The ID of the Trainee to set auto ablation parameters for.
+            The ID of the Trainee to set data distillation parameters for.
         auto_ablation_enabled : bool, default False
             When True, the :meth:`train` method will ablate cases that meet the set criteria.
         ablated_cases_distribution_batch_size: int, default 100
@@ -5345,7 +5345,8 @@ class AbstractHowsoClient(ABC):
         reduce_max_cases: int, default 50,000
             The maximum number of cases that may remain after a call to reduce_data.
         reservoir_size: int, default 10,000
-            The number of cases stored in the reservoir. 0 means no reservoir.
+            The number of cases stored in the reservoir, which is used for marginal statistics on a
+            reduced Trainee. 0 means no reservoir.
         rel_threshold_map : AblationThresholdMap, optional
             A map of measure names (any of the prediction stats, except for ``confusion_matrix``)
             to a map of feature names to threshold value. Absolute thresholds will cause ablation
@@ -5389,12 +5390,93 @@ class AbstractHowsoClient(ABC):
         if kwargs:
             warn_params = ", ".join(kwargs)
             warnings.warn(
-                f"The following parameter(s) are not officially supported by `auto_ablation` and "
+                f"The following parameter(s) are not officially supported by `set_distillation_params` and "
                 f"may or may not have an effect: {warn_params}",
                 UnsupportedArgumentWarning)
         if self.configuration.verbose:
-            print(f"Setting auto ablation parameters for Trainee with id: {trainee_id}")
-        self.execute(trainee_id, "set_auto_ablation_params", params)
+            print(f"Setting data distillation parameters for Trainee with id: {trainee_id}")
+        self.execute(trainee_id, "set_distillation_params", params)
+
+    def get_hierarchy_params(self, trainee_id: str) -> dict[str, Any]:
+        """
+        Get the hierarchy parameters set by :meth:`set_hierarchy_params`.
+
+        Parameters
+        ----------
+        trainee_id : str
+            The ID of the Trainee to get hierarchy parameters for.
+
+        Returns
+        -------
+        dict
+            The hierarchy parameters.
+        """
+        trainee_id = self._resolve_trainee(trainee_id).id
+        return self.execute(trainee_id, "get_hierarchy_params", {})
+
+    def set_hierarchy_params(
+        self,
+        trainee_id: str,
+        auto_hierarchy_enabled: bool = False,
+        *,
+        max_breadth: int = 10,
+        max_depth: int = 5,
+        min_cluster_cases: int = 500,
+        min_cluster_mass_ratio: float = 0.05,
+        **kwargs,
+    ):
+        """
+        Set the parameters that control automatic hierarchy creation.
+
+        .. note::
+            All hierarchy endpoints, including :meth:`set_hierarchy_params`, are experimental and
+            may have their API changed without deprecation.
+
+        Parameters
+        ----------
+        trainee_id : str
+            The ID of the Trainee to set hierarchy parameters for.
+        auto_hierarchy_enabled : bool, default False
+            When True, a Trainee that reaches the ``max_num_cases`` set by
+            :meth:`set_distillation_params` reduces its data and then clusters itself, training each
+            cluster into a subtrainee.
+        max_breadth : int, default 10
+            The maximum number of subtrainees allowed at each level of the hierarchy. Must be at
+            least 2. When clustering produces more clusters than this, the cases of the smallest
+            clusters are redistributed into the larger ones.
+        max_depth : int, default 5
+            The maximum number of levels of subtrainees allowed in the hierarchy. Must be at least
+            1. Once this depth is reached no more subtrainees are created, and cases trained into a
+            full subtrainee may be removed by data reduction.
+        min_cluster_cases : int, default 500
+            The smallest number of cases allowed in a cluster that becomes a subtrainee. Must be
+            greater than 0. The smallest cluster size is the larger of this and the size implied by
+            ``min_cluster_mass_ratio``.
+        min_cluster_mass_ratio : float, default 0.05
+            The smallest ratio of a cluster's case mass to the Trainee's total case mass allowed in a
+            cluster that becomes a subtrainee. Must be greater than 0. In an unweighted Trainee each
+            case has a mass of 1, so this is the fraction of the Trainee's cases.
+        **kwargs : dict, optional
+            Additional hierarchy parameters to pass to the engine.
+        """
+        trainee_id = self._resolve_trainee(trainee_id).id
+        params = dict(
+            auto_hierarchy_enabled=auto_hierarchy_enabled,
+            max_breadth=max_breadth,
+            max_depth=max_depth,
+            min_cluster_cases=min_cluster_cases,
+            min_cluster_mass_ratio=min_cluster_mass_ratio,
+        )
+        params.update(kwargs)
+        if kwargs:
+            warn_params = ", ".join(kwargs)
+            warnings.warn(
+                f"The following parameter(s) are not officially supported by `set_hierarchy_params` and "
+                f"may or may not have an effect: {warn_params}",
+                UnsupportedArgumentWarning)
+        if self.configuration.verbose:
+            print(f"Setting hierarchy parameters for Trainee with id: {trainee_id}")
+        self.execute(trainee_id, "set_hierarchy_params", params)
 
     @auto_progress("Reduce data")
     def reduce_data(
@@ -5411,13 +5493,13 @@ class AbstractHowsoClient(ABC):
         Smartly reduce the amount of trained cases while accumulating case weights.
 
         .. note::
-            All ablation endpoints, including :meth:`reduce_data` are experimental and may have their
-            API changed without deprecation.
+            All data distillation endpoints, including :meth:`reduce_data`, are experimental and may
+            have their API changed without deprecation.
 
         .. seealso::
             The default ``distribute_weight_feature`` and ``reduce_max_cases`` are
-            pulled from the auto-ablation parameters, which can be set or retrieved with
-            :meth:`set_auto_ablation_params` and :meth:`get_auto_ablation_params`, respectively.
+            pulled from the data distillation parameters, which can be set or retrieved with
+            :meth:`set_distillation_params` and :meth:`get_distillation_params`, respectively.
 
         Parameters
         ----------
@@ -5428,11 +5510,11 @@ class AbstractHowsoClient(ABC):
             the trained features (excluding internal features).
         distribute_weight_feature : str, optional
             The name of the weight feature to accumulate case weights to as cases are removed. This
-            defaults to the value of ``auto_ablation_weight_feature`` from :meth:`set_auto_ablation_params`,
+            defaults to the value of ``auto_ablation_weight_feature`` from :meth:`set_distillation_params`,
             which defaults to ".case_weight".
         reduce_max_cases : int, optional
             The maximum number of cases that may remain after a call to reduce_data.
-            Defaults to the value stored within the Trainee via :meth:`set_auto_ablation_params`,
+            Defaults to the value stored within the Trainee via :meth:`set_distillation_params`,
             which defaults to 50,000.
         skip_auto_analyze : bool, default False
             Whether to skip auto-analyzing as cases are removed.
